@@ -16,7 +16,7 @@ for, the choices behind it, how it fits the other projects, and what is still op
 ## Where it runs
 
 Nothing is in production. A test deployment runs next to a development Canvas LMS: the connector, a development
-operator and the course-mode client, in Docker behind Caddy, as in
+operator, a sample assessment vendor and the course-mode client, in Docker behind Caddy, with a test registry list, as in
 [deploy/container](https://github.com/theGove/pac/tree/main/deploy/container). How to connect a Canvas is in
 [setup-canvas.md](setup-canvas.md).
 
@@ -29,17 +29,25 @@ operator and the course-mode client, in Docker behind Caddy, as in
 | `@pacport/connector` | Each university | The LTI 1.3 tool: issues codes, launches course mode, reads the results feed, writes grades; also `pacport-csv` |
 | `@pacport/client` | Operators | The course-mode web app: no login, book content checked against signed manifests |
 | `@pacport/publisher` | Publishers | Builds, signs and verifies release bundles |
+| `@pacport/registry` | Steward; read by everyone | Signed registry entries for operators, vendor keys and publisher keys, and the checks on them |
+| `@pacport/vendor-sdk` | Assessment vendors | Checks operator authorizations, seals and signs results, returns them to the operator |
 | `dev-operator` | Developers | A small operator for tests and the test deployment, not for production |
+| `dev-vendor` | Developers | A sample assessment vendor, framed in course mode (transport option A) |
 
 ## How it works
 
-1. An instructor places a reading through LTI Deep Linking. The placement names only book, edition and chapter.
+1. An instructor places a reading or a vendor assessment through LTI Deep Linking. The placement names only book,
+   edition and chapter, or vendor and assessment.
 2. A student opens it in the LMS. The connector finds or issues their code for that course, shows three code words,
    and opens course mode in a new tab with the code in the URL fragment, which browsers never send to a server.
 3. Course mode derives a lookup ID and keys from the code, registers the profile with the operator (lookup ID and
    public keys only), and records events and check results sealed to the student's own key.
-4. The operator publishes every record as ciphertext. The connector downloads 3-character prefix buckets, keeps the
-   records it issued, decrypts and verifies them, and posts scores through Assignment and Grade Services.
+4. For an assessment, course mode derives a per-assessment key and asks the operator for a signed authorization
+   that carries that public key and a return handle but no lookup ID. The vendor's page runs in a sandboxed frame,
+   scores the answers, seals the result to the per-assessment key, signs it, and sends it to the operator.
+5. The operator publishes every record as ciphertext. The connector downloads 3-character prefix buckets, keeps the
+   records it issued, decrypts and verifies them (vendor signatures against the steward's registry), and posts scores
+   through Assignment and Grade Services.
 
 ## Design choices
 
@@ -74,6 +82,7 @@ operator and the course-mode client, in Docker behind Caddy, as in
 | --- | --- |
 | 2026-11-30 | Specification drafted |
 | 2026-12-22 | Milestone 1 (core, vectors, cross-check) and milestone 2 (Canvas connector, client, `pacport-csv`) built and tested end to end against a real Canvas |
+| 2026-12-22 | Milestone 3, first part: registry (as a signed list), vendor SDK, sample vendor, assessments through option A; a vendor quiz graded in Canvas end to end |
 
 What is built, and what is not yet, is in [implementation-notes.md](implementation-notes.md).
 
@@ -82,3 +91,4 @@ What is built, and what is not yet, is in [implementation-notes.md](implementati
 - Who is the steward organization, and when do the repositories move there?
 - The specification choices listed in [implementation-notes.md](implementation-notes.md) need decisions before v1.
 - Word lists v1 need a human review and a blocklist before they are frozen.
+- The test deployment's vendor uses a temporary `sslip.io` host name until it has a DNS name of its own.

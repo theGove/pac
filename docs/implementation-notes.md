@@ -10,13 +10,16 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | `@pacport/core` | Codes, HKDF derivation, code words, libsodium-compatible sealed boxes (noble), signed records, RFC 8785 canonical JSON, bundle manifest checks |
 | Test vectors v1 | Draft: normalization, derivation, canonical JSON, records, vendor results (valid, revoked, tampered), code words with a blocklist retry. All reproduced by `spec/crosscheck/check_vectors.py` with PyNaCl |
 | Word lists v1 | Draft: three disjoint lists of 1,024 words; the blocklist is empty so far |
-| `@pacport/connector` | LTI 1.3 launch and Deep Linking, codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Node container adapter only |
-| `@pacport/client` | First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks, progress rebuilt from the feed, release manifest |
+| `@pacport/connector` | LTI 1.3 launch and Deep Linking (readings and vendor assessments), codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, vendor results verified against the registry, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Node container adapter only |
+| `@pacport/client` | First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks, vendor assessments in a sandboxed frame (option A), progress and scores rebuilt from the feed, release manifest |
+| `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; a steward-signed list in place of the log; key validity by date; `pacport-registry` CLI |
+| `@pacport/vendor-sdk` | Verifies operator authorizations against the registry (kid, aud, expiry, replay), seals and signs results, returns them to the issuing operator |
+| `dev-vendor` | A sample vendor: the option A frame page, item and answer endpoints, scoring in memory. For development only |
 | `@pacport/publisher` | `build`, `keygen` (dev only), `sign`, `verify`, `diff`; accessibility checks before signing |
-| `dev-operator` | Profiles, events, checks scored in memory, prefix feed, signed snapshots, catalog, bundle mirror. For development only |
+| `dev-operator` | Profiles, events, checks scored in memory, vendor authorizations and return handles, `POST /results`, prefix feed, signed snapshots, catalog, registry mirror, bundle mirror. For development only |
 
 Tested end to end against a real Canvas (LTI 1.3 Deep Linking from Modules, student launch, course mode in a
-headless browser, feed sync, grade in the gradebook) with the scripts in [deploy/canvas-e2e](https://github.com/theGove/pac/tree/main/deploy/canvas-e2e).
+headless browser, a vendor quiz in its sandboxed frame, feed sync, grades in the gradebook) with the scripts in [deploy/canvas-e2e](https://github.com/theGove/pac/tree/main/deploy/canvas-e2e).
 
 ## Choices where the specification is silent
 
@@ -49,6 +52,36 @@ Each of these needs a decision in the specification before v1; until then this i
     inlined, CSS `url()` references dropped, images replaced by data URLs of hash-checked files, and links removed.
 12. **Checks of the course-mode client.** The connector re-fetches the client release manifest every 15 minutes, and
     at once when a cached hash disagrees with the pin, and refuses to send students to a client that does not match.
+13. **Asking for an authorization.** The client sends `POST /authorizations { lookup_id, vendor_id, assessment_id,
+    assess_pub, signature }`, signed with the profile key over canonical `{ action: "authorize", lookup_id, vendor_id,
+    assessment_id, assess_pub }`. The reply is `{ authorization, frame_url, exp }`. Authorizations last the full 4
+    hours. The JWS header is `{ alg: "EdDSA", kid, typ: "pac-authz+jwt" }`.
+14. **Where the vendor frame lives.** The registry gives only the vendor's `origin`; PacPort frames
+    `<origin>/pac/v1/frame`. The specification should name the path or add a `frame_url` field.
+15. **postMessage into an opaque origin.** The specification says to post the authorization to the vendor's
+    registered origin, but a frame sandboxed without `allow-same-origin` has an opaque origin, so no named target
+    can match it. PacPort waits for `{ type: "pac-frame-ready" }` from the frame it created (checked by
+    `event.source`), then posts `{ type: "pac-authorization", authorization }` with target `*`. The frame accepts it
+    only from a course-mode origin listed in the registry, sends `pac-frame-ready` only to those origins, and its CSP
+    `frame-ancestors` lists the same origins. The specification needs to say this.
+16. **Option A uses the item API shapes.** The sample vendor's frame calls `POST /pac/v1/items` and
+    `POST /pac/v1/answers` on its own origin, the shapes defined for option C, with `Origin: null`.
+17. **When an authorization counts as seen.** Fetching items does not use it up; submitting answers does. If the
+    result cannot be returned to the operator, the vendor releases it so the student can retry.
+18. **Assessment result fields.** The sealed plaintext is `{ v: 1, type: "assessment_result", vendor_id,
+    assessment_id, score, max_score, item_results, date }`; the specification lists only `assessment_id`, `score`,
+    `item_results` and `date`.
+19. **Finding the per-assessment key.** A feed record names the vendor but not the assessment. The connector tries
+    each assessment of that vendor placed in the student's course; only the right key opens it.
+20. **Registry before the log.** Until the `tlog-tiles` log exists, the steward signs one list
+    `{ list: { format: "pac-registry-list/1", issued, entries }, key_id, signature }`. Verifiers pin the steward key
+    and refuse a list older than the last one they accepted. The operator mirrors it at `GET /registry/vendors`.
+    A revocation entry uses `revoked_key_id` (the specification calls it `key_id`, which clashes with the common
+    field) and is signed by the steward only. Entries also carry `catalog_url` where needed.
+21. **Grades for assessments.** A graded assessment placement scores the best vendor result as a percentage.
+22. **Failed feed records are retried.** A record that fails verification holds the prefix's `since` date back, so it
+    is fetched again on the next sync (and logged again).
+23. **Paying vendors.** The operator keeps only monthly counts of authorizations per vendor.
 
 ## Not done yet
 
@@ -56,6 +89,9 @@ Each of these needs a decision in the specification before v1; until then this i
   but the database calls are synchronous `node:sqlite` and need an async layer first.
 - Edition prompt on course copy, retention schedule and purge, Postgres for large deployments.
 - JSON Schemas, the blocklist, and freezing word lists v1.
-- Milestone 3 onward: vendor SDK and option A, registry log, publisher key registry, conformance suite, reproducible
-  build checks in CI, phase 2 blind tokens, OHTTP, the student hub extension.
+- The registry as a C2SP `tlog-tiles` log with checkpoints and consistency proofs (the signed list stands in);
+  publisher keys from the registry in the client (still a build-time list); operator entries from the registry in
+  the connector (still each operator's `operator.json`, though record signatures are checked against the registry).
+- Option C (item API over OHTTP), conformance suite, reproducible build checks in CI, phase 2 blind tokens, the
+  student hub extension.
 - `tsc --checkJs` type checking in CI.

@@ -47,3 +47,19 @@ catalog; choose a chapter and keep **Graded** ticked to get a gradebook column. 
 
 Students open the item, see their three code words, and continue to course mode in a new tab. Scores reach the
 gradebook after the next feed sync (`feed_interval_minutes`, or **Sync results now** on the instructor view).
+
+## 5. Vendor assessments
+
+Vendor results are checked against the steward's registry, so the connector needs the registry's address and the
+steward's public key. Add to `connector.json`:
+
+```json
+"registry": { "url": "https://<operator>/registry/vendors", "steward_key": "<base64url Ed25519 public key>" }
+```
+
+Any mirror works as the `url`, because the list is checked against `steward_key`. The test deployment's build job
+makes a test steward key and list in `out/registry/`; a real deployment pins the steward's published key instead.
+
+Place an assessment the same way as a reading: the picker lists the operator's vendor assessments under
+**Assessments**. Students take it in course mode, where the vendor's page runs in a sandboxed frame; the vendor never
+learns who they are. The vendor-signed score reaches the gradebook after the next feed sync.

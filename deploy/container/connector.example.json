@@ -14,6 +14,7 @@
   "operators": [
     { "id": "dev-operator", "registry_url": "https://pac-operator.example.org/operator.json", "pinned_client_sha256": "<sha256 of client-release.json>" }
   ],
+  "registry": { "url": "https://pac-operator.example.org/registry/vendors", "steward_key": "<steward public key, base64url>" },
   "default_operator": "dev-operator",
   "feed_interval_minutes": 1440
 }

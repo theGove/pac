@@ -21,10 +21,13 @@ published; do not deploy any of this with real students.
 | [packages/connector](packages/connector) | `@pacport/connector`: the university's LTI 1.3 tool, plus `pacport-csv` | Apache-2.0 |
 | [packages/client](packages/client) | `@pacport/client`: the course-mode web app (no login, no framework) | Apache-2.0 |
 | [packages/publisher](packages/publisher) | `@pacport/publisher`: build, sign and verify release bundles | Apache-2.0 |
+| [packages/registry](packages/registry) | `@pacport/registry`: registry entries and the steward-signed list, plus `pacport-registry` | Apache-2.0 |
+| [packages/vendor-sdk](packages/vendor-sdk) | `@pacport/vendor-sdk`: for assessment vendors (authorizations, sealed results) | Apache-2.0 |
 | [packages/dev-operator](packages/dev-operator) | A minimal operator for development and tests. Not a production operator | Apache-2.0 |
+| [packages/dev-vendor](packages/dev-vendor) | A sample assessment vendor for development and tests | Apache-2.0 |
 | [examples/books/pond-life](examples/books/pond-life) | A tiny sample book used in tests | CC BY 4.0 |
 | [deploy/container](deploy/container) | Docker Compose for a test deployment | Apache-2.0 |
-| [docs/](docs/) | [Implementation notes](docs/design.md) and the [Canvas setup guide](docs/setup-canvas.md) | CC BY 4.0 |
+| [docs/](docs/) | [Design](docs/design.md), [implementation notes](docs/implementation-notes.md) and the [Canvas setup guide](docs/setup-canvas.md) | CC BY 4.0 |
 | [deploy/canvas-e2e](deploy/canvas-e2e) | Browser tests against a real Canvas (Playwright) | Apache-2.0 |
 
 ## Develop
