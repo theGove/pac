@@ -53,7 +53,9 @@ export function createRegistry({ db, egress, config, now = () => new Date() }) {
   async function load(maxAgeMs = 3600_000) {
     const row = await get.get();
     if (!view && row) view = await fromCache(row).catch(() => null);
-    if (view && row && now().getTime() - new Date(row.fetched).getTime() < maxAgeMs) return view;
+    // A cache from the other kind of source (list or log) is refreshed at once, so a change of configuration takes effect.
+    const sameSource = row && !!config.log_url === !!row.checkpoint;
+    if (view && sameSource && now().getTime() - new Date(row.fetched).getTime() < maxAgeMs) return view;
     try {
       view = await fetchFresh(row);
     } catch (e) {
