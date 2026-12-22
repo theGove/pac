@@ -44,7 +44,10 @@ export function createOperators({ db, egress, configured, now = () => new Date()
       if (!e.client_manifest_url) return { ok: !cfg.pinned_client_sha256, sha256: null, pinned: cfg.pinned_client_sha256 ?? null };
       const row = get.get(id);
       let hash = row?.client_manifest_sha256;
-      if (!hash || !row.client_checked || now() - new Date(row.client_checked) > 15 * 60_000) {
+      const stale = !hash || !row.client_checked || now() - new Date(row.client_checked) > 15 * 60_000;
+      // A cached hash that disagrees with the pin is re-checked before refusing, so a new release
+      // that was just pinned works at once.
+      if (stale || (cfg.pinned_client_sha256 && hash !== cfg.pinned_client_sha256)) {
         const r = await egress(e.client_manifest_url);
         if (!r.ok) throw new Error('client_manifest_unavailable');
         hash = toHex(await sha256(new Uint8Array(await r.arrayBuffer())));
