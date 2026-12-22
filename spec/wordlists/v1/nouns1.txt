@@ -56,7 +56,6 @@ batfish
 beagle
 beak
 beanstalk
-beaver
 beehive
 beeswax
 beetle
@@ -537,6 +536,7 @@ lotus
 lovebird
 lungfish
 lupin
+lynx
 lyrebird
 macadamia
 macaroni
