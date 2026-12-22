@@ -269,7 +269,7 @@ ${cat.assessments.map((a) => `<label><input type="${type}" name="item" value="${
       ops.push(`<tr><td>${esc(op.id)}</td><td>${esc(entry?.course_mode_origin ?? '')}</td><td>${st.error ? `<span class="bad">${esc(st.error)}</span>`
         : st.ok ? `<span class="ok">ok</span>${st.pinned ? ' (pinned)' : ' <span class="bad">(not pinned)</span>'}` : '<span class="bad">does not match pin</span>'}<br><code>${esc(st.sha256 ?? '')}</code></td></tr>`);
     }
-    const ctx = await db.prepare(`SELECT platform_id, context_id, COUNT(*) n, SUM(retired_on IS NULL) active FROM enrollments GROUP BY platform_id, context_id`).all();
+    const ctx = await db.prepare(`SELECT platform_id, context_id, COUNT(*) n, SUM(CASE WHEN retired_on IS NULL THEN 1 ELSE 0 END) active FROM enrollments GROUP BY platform_id, context_id`).all();
     const lastSync = await db.prepare(`SELECT at, detail FROM audit_log WHERE action = 'sync' ORDER BY id DESC LIMIT 1`).get();
     return adminPage('PAC connector', `<h1>PAC connector</h1>
 <h2>Operators</h2><table><tr><th>Operator</th><th>Course mode</th><th>Client release</th></tr>${ops.join('')}</table>

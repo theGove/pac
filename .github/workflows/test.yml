@@ -5,6 +5,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: pacport }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -13,6 +19,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run check:types
+      - name: Connector on Postgres (PGlite and a real server) and on the D1 shape
+        run: |
+          PAC_TEST_DB=pglite npx vitest run packages/connector
+          PAC_TEST_DB=postgres://postgres:pacport@localhost:5432/postgres npx vitest run packages/connector
+          PAC_TEST_DB=d1 npx vitest run packages/connector
       - name: Client builds reproducibly
         env: { OPERATOR_API: 'https://operator.example.org', SOURCE_COMMIT: '${{ github.sha }}', SOURCE_DATE_EPOCH: '0' }
         run: |

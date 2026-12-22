@@ -10,6 +10,7 @@ services:
       CONFIG_FILE: /config/connector.json
       DATA_DIR: /data
       CODE_KEY: ${CODE_KEY:?set CODE_KEY in .env}
+      DATABASE_URL: ${DATABASE_URL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PORT: "8787"
     volumes:

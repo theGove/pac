@@ -15,6 +15,7 @@ import { createConnector } from '../src/app.js';
 import { importCodeKey } from '../src/codes.js';
 import { bodyText } from '../src/feed.js';
 import { fakeD1 } from './fake-d1.js';
+import { testDb } from './test-db.js';
 import { createOperator } from '../../dev-operator/src/app.js';
 import { openStore } from '../../dev-operator/src/store.js';
 import { createVendorApp } from '../../dev-vendor/src/app.js';
@@ -85,7 +86,7 @@ beforeAll(async () => {
       operators: [{ id: 'dev-operator', registry_url: `${OPS}/operator.json` }],
       registry: { log_url: `${OPS}/registry/log`, origin: 'registry.test', steward_key: core.toB64u(steward.pub), witnesses: [{ name: 'witness.test', key: core.toB64u(witness.pub) }] },
     },
-    db: fakeD1(), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))),
+    db: process.env.PAC_TEST_DB ? await testDb() : fakeD1(), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))),
     toolKey: { privateJwk: { ...(await exportJWK(privateKey)), kid: 't1', alg: 'RS256' }, publicJwk: { ...(await exportJWK(publicKey)), kid: 't1', alg: 'RS256' } },
     adminPassword: 'pw', wordLists: loadWordLists('v1'), staticFiles: {}, baseFetch,
   });

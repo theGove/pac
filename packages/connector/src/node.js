@@ -3,6 +3,7 @@
  * Container / Node adapter. Environment:
  *   CONFIG_FILE     connector configuration JSON (see deploy/container/connector.example.json)
  *   DATA_DIR        SQLite database and generated keys (default ./data)
+ *   DATABASE_URL    postgres://... to keep the connector's data in Postgres instead of SQLite
  *   CODE_KEY        32-byte base64url key that encrypts codes at rest (required in production; use a KMS)
  *   ADMIN_PASSWORD  enables /admin
  *   PORT            default 8787
@@ -36,8 +37,14 @@ if (!existsSync(keyFile)) {
 }
 const toolKey = JSON.parse(readFileSync(keyFile, 'utf8'));
 
+async function openDb() {
+  if (!env.DATABASE_URL) return new DatabaseSync(join(dataDir, 'connector.sqlite'));
+  const { default: pg } = await import('pg');
+  return new pg.Pool({ connectionString: env.DATABASE_URL, max: Number(env.DATABASE_POOL ?? 5) });
+}
+
 const connector = await createConnector({
-  config, db: new DatabaseSync(join(dataDir, 'connector.sqlite')), codeKey, toolKey,
+  config, db: await openDb(), codeKey, toolKey,
   adminPassword: env.ADMIN_PASSWORD, wordLists: loadWordLists('v1'), staticFiles: STATIC_FILES,
 });
 const port = Number(env.PORT ?? 8787);

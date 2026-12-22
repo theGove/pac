@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { asyncDb, statements } from '../src/db.js';
+import { testDb } from './test-db.js';
 import { SCHEMA } from '../src/schema.js';
 import { createOperators } from '../src/operators.js';
 
 async function setup(regEntry) {
-  const db = asyncDb(new DatabaseSync(':memory:'));
+  const db = asyncDb(await testDb());
   for (const s of statements(SCHEMA)) await db.exec(s);
   const published = {
     operator_id: 'op', course_mode_origin: 'https://evil.test', feed_endpoint: 'https://evil.test/feed',

@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { SignJWT, exportJWK, generateKeyPair, jwtVerify, createLocalJWKSet, decodeJwt } from 'jose';
 import * as core from '@pacport/core';
 import { loadWordLists } from '@pacport/core/wordlists';
+import { testDb } from './test-db.js';
 import { createConnector } from '../src/app.js';
 import { importCodeKey } from '../src/codes.js';
 import { createOperator } from '../../dev-operator/src/app.js';
@@ -83,7 +84,7 @@ beforeAll(async () => {
       platforms: [{ id: 'lms', issuer: ISS, client_id: CLIENT_ID, deployment_ids: [DEPLOY], auth_endpoint: `${LMS}/authorize`, token_endpoint: `${LMS}/token`, jwks_url: `${LMS}/jwks` }],
       operators: [{ id: 'dev-operator', registry_url: `${OPS}/operator.json`, pinned_client_sha256: pinned }],
     },
-    db: new DatabaseSync(':memory:'), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))), toolKey,
+    db: await testDb(), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))), toolKey,
     adminPassword: 'pw', wordLists: loadWordLists('v1'), staticFiles: {}, baseFetch,
   });
   conn = await createConnector({
@@ -92,7 +93,7 @@ beforeAll(async () => {
       platforms: [{ id: 'lms', issuer: ISS, client_id: CLIENT_ID, deployment_ids: [DEPLOY], auth_endpoint: `${LMS}/authorize`, token_endpoint: `${LMS}/token`, jwks_url: `${LMS}/jwks` }],
       operators: [{ id: 'dev-operator', registry_url: `${OPS}/operator.json`, pinned_client_sha256: pin }],
     },
-    db: new DatabaseSync(':memory:'), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))), toolKey,
+    db: await testDb(), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))), toolKey,
     adminPassword: 'pw', wordLists: loadWordLists('v1'), staticFiles: {}, baseFetch,
   });
   globalThis.__conn = conn;
