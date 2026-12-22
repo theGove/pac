@@ -1,0 +1,29 @@
+{
+  "description": "RFC 8785. Inputs are given as JSON text; output is the canonical UTF-8 text.",
+  "vectors": [
+    {
+      "input": "{\"b\":2,\"a\":1}",
+      "canonical": "{\"a\":1,\"b\":2}"
+    },
+    {
+      "input": "{\"type\":\"chapter_complete\",\"v\":1,\"book\":\"intro-bio\",\"chapter\":3,\"date\":\"2026-11-21\"}",
+      "canonical": "{\"book\":\"intro-bio\",\"chapter\":3,\"date\":\"2026-11-21\",\"type\":\"chapter_complete\",\"v\":1}"
+    },
+    {
+      "input": "{\"nested\":{\"z\":[3,2,1],\"a\":null},\"t\":true,\"f\":false}",
+      "canonical": "{\"f\":false,\"nested\":{\"a\":null,\"z\":[3,2,1]},\"t\":true}"
+    },
+    {
+      "input": "{\"num\":[0,0,1.5,1e+21,1e-7,100,-12.25]}",
+      "canonical": "{\"num\":[0,0,1.5,1e+21,1e-7,100,-12.25]}"
+    },
+    {
+      "input": "{\"é\":1,\"e\":2,\"€\":3,\"😀\":4,\"Z\":5}",
+      "canonical": "{\"Z\":5,\"e\":2,\"é\":1,\"€\":3,\"😀\":4}"
+    },
+    {
+      "input": "{\"s\":\"quote \\\" backslash \\\\ newline \\n tab \\t control \\u0001 line-sep  \"}",
+      "canonical": "{\"s\":\"quote \\\" backslash \\\\ newline \\n tab \\t control \\u0001 line-sep  \"}"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@pacport/connector",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "PAC university connector: LTI 1.3 tool that issues course codes, launches course mode, reads the results feed and writes grades",
+  "license": "Apache-2.0",
+  "main": "./src/node.js",
+  "bin": { "pacport-connector": "./src/node.js", "pacport-csv": "./bin/pacport-csv.js" },
+  "dependencies": { "@pacport/core": "0.1.0", "jose": "6.3.1" }
+}

@@ -1,0 +1,94 @@
+{
+  "description": "A key is valid for a record when record_date >= valid_from and record_date < revoked_from.",
+  "registry": [
+    {
+      "type": "vendor_key",
+      "vendor_id": "vendor-a",
+      "key_id": "519763f542d1e1a8322322e50ff54a81e06bbccdb7909ec17f3a0d6a3ad6c2aa",
+      "public_key": "gX_BD4Zh-inp-S6YD4PmZbOQS3WV-vISMgyoQ5cZ6_M",
+      "valid_from": "2026-01-01",
+      "revoked_from": "2026-12-01"
+    }
+  ],
+  "vendor_seed_for_tests_only": "iivFDCfT_sZ5oMRiI6Eh8Zq_Y4AGKPUnhpXQqOMG2pI",
+  "vectors": [
+    {
+      "case": "valid",
+      "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
+      "vendor_id": "vendor-a",
+      "assessment_id": "quiz-3",
+      "plaintext": {
+        "v": 1,
+        "type": "assessment_result",
+        "assessment_id": "quiz-3",
+        "score": 8,
+        "max_score": 10,
+        "item_results": [
+          {
+            "id": "i1",
+            "correct": true
+          }
+        ],
+        "date": "2026-11-23"
+      },
+      "eph_secret": "RTHb9D9BWLCNxeIcfDpSLQgkU4dDYX9MmQ9oSCj9Vp8",
+      "ciphertext": "HL0ZjNxe02aHLPuiBG6TmCjce5M_fx95l8KOjn-Dn1NbFCSEQfPSxtZmMhdpdbyzNLdhqJEy8Y_3qjft_4JkulyvOJ_gEO8HFoBaFY6qq7Knx1nR0B0Fte1J5_Kgnphz17PswSGJlWUOxxJikeoeN0gIj4ZbTUJvWAoce-13hraf9d5_SdqKyzbAET4FAGtDHG_8g3qcafuE8Xdddyj7JqnG3cT1ESMXMlu98w5CKQ5IuD-vN1XQH__brp_nVVCoLlP-_g",
+      "signature": "jIgZN4-FCE4Lpl74XzknRGXeq1Z1UNazJHNVZrp2L_0Kl5jmZUIpSTiobj8RdzfLgzcg3WBc5hBFCCJfvQpvDg",
+      "vendor_key_id": "519763f542d1e1a8322322e50ff54a81e06bbccdb7909ec17f3a0d6a3ad6c2aa",
+      "record_date": "2026-11-23",
+      "expect": "ok"
+    },
+    {
+      "case": "revoked_key",
+      "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
+      "vendor_id": "vendor-a",
+      "assessment_id": "quiz-3",
+      "plaintext": {
+        "v": 1,
+        "type": "assessment_result",
+        "assessment_id": "quiz-3",
+        "score": 8,
+        "max_score": 10,
+        "item_results": [
+          {
+            "id": "i1",
+            "correct": true
+          }
+        ],
+        "date": "2026-11-23"
+      },
+      "eph_secret": "RTHb9D9BWLCNxeIcfDpSLQgkU4dDYX9MmQ9oSCj9Vp8",
+      "ciphertext": "HL0ZjNxe02aHLPuiBG6TmCjce5M_fx95l8KOjn-Dn1NbFCSEQfPSxtZmMhdpdbyzNLdhqJEy8Y_3qjft_4JkulyvOJ_gEO8HFoBaFY6qq7Knx1nR0B0Fte1J5_Kgnphz17PswSGJlWUOxxJikeoeN0gIj4ZbTUJvWAoce-13hraf9d5_SdqKyzbAET4FAGtDHG_8g3qcafuE8Xdddyj7JqnG3cT1ESMXMlu98w5CKQ5IuD-vN1XQH__brp_nVVCoLlP-_g",
+      "signature": "jIgZN4-FCE4Lpl74XzknRGXeq1Z1UNazJHNVZrp2L_0Kl5jmZUIpSTiobj8RdzfLgzcg3WBc5hBFCCJfvQpvDg",
+      "vendor_key_id": "519763f542d1e1a8322322e50ff54a81e06bbccdb7909ec17f3a0d6a3ad6c2aa",
+      "record_date": "2026-12-02",
+      "expect": "revoked_key"
+    },
+    {
+      "case": "tampered_signature",
+      "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
+      "vendor_id": "vendor-a",
+      "assessment_id": "quiz-3",
+      "plaintext": {
+        "v": 1,
+        "type": "assessment_result",
+        "assessment_id": "quiz-3",
+        "score": 8,
+        "max_score": 10,
+        "item_results": [
+          {
+            "id": "i1",
+            "correct": true
+          }
+        ],
+        "date": "2026-11-23"
+      },
+      "eph_secret": "RTHb9D9BWLCNxeIcfDpSLQgkU4dDYX9MmQ9oSCj9Vp8",
+      "ciphertext": "HL0ZjNxe02aHLPuiBG6TmCjce5M_fx95l8KOjn-Dn1NbFCSEQfPSxtZmMhdpdbyzNLdhqJEy8Y_3qjft_4JkulyvOJ_gEO8HFoBaFY6qq7Knx1nR0B0Fte1J5_Kgnphz17PswSGJlWUOxxJikeoeN0gIj4ZbTUJvWAoce-13hraf9d5_SdqKyzbAET4FAGtDHG_8g3qcafuE8Xdddyj7JqnG3cT1ESMXMlu98w5CKQ5IuD-vN1XQH__brp_nVVCoLlP-_g",
+      "signature": "jYgZN4-FCE4Lpl74XzknRGXeq1Z1UNazJHNVZrp2L_0Kl5jmZUIpSTiobj8RdzfLgzcg3WBc5hBFCCJfvQpvDg",
+      "vendor_key_id": "519763f542d1e1a8322322e50ff54a81e06bbccdb7909ec17f3a0d6a3ad6c2aa",
+      "record_date": "2026-11-23",
+      "expect": "bad_signature"
+    }
+  ]
+}

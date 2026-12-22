@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.sqlite
+*.sqlite-*
+.env
+deploy/container/data/
+examples/keys/
+examples/bundles/
+packages/client/dist/

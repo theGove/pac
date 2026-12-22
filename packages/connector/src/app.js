@@ -1,0 +1,329 @@
+/**
+ * The connector as one fetch-style handler. Platform adapters (Node container now, Workers later)
+ * supply the database, egress, secrets and a scheduler.
+ */
+import { codeWords, formatCode, phrase, randomBytes, toB64u } from '@pacport/core';
+import { createCodes } from './codes.js';
+import { createEgress, hostOf } from './egress.js';
+import { createFeed } from './feed.js';
+import { createGrades } from './grades.js';
+import { createLti, isStaff, SCOPES } from './lti.js';
+import { createOperators } from './operators.js';
+import { SCHEMA } from './schema.js';
+import { autoPost, errorPage, esc, interstitial, page, SECURITY_HEADERS } from './views.js';
+
+const today = () => new Date().toISOString().slice(0, 10);
+const SESSION_TTL = 3600_000;
+
+/**
+ * @param {{ config: any, db: any, codeKey: CryptoKey, toolKey: { privateJwk: any, publicJwk: any },
+ *   adminPassword?: string, wordLists: any, staticFiles: Record<string, { body: string|Uint8Array, type: string }>,
+ *   baseFetch?: typeof fetch }} o
+ */
+export function createConnector(o) {
+  const { config, db } = o;
+  db.exec(SCHEMA);
+  const publicUrl = config.public_url.replace(/\/$/, '');
+  const hosts = new Set();
+  for (const p of config.platforms) for (const u of [p.jwks_url, p.token_endpoint]) hosts.add(hostOf(u));
+  for (const p of config.platforms) for (const h of p.ags_hosts ?? [hostOf(p.token_endpoint)]) hosts.add(h);
+  for (const op of config.operators) hosts.add(hostOf(op.registry_url));
+  if (config.registry_url) hosts.add(hostOf(config.registry_url));
+  const egress = createEgress(hosts, o.baseFetch);
+  if (config.allow_http_egress) egress.allowHttp = true;
+
+  const audit = (actor, action, detail) =>
+    db.prepare('INSERT INTO audit_log (at, actor, action, detail) VALUES (?, ?, ?, ?)').run(new Date().toISOString(), actor, action, detail ? JSON.stringify(detail) : null);
+  const codes = createCodes(db, o.codeKey, today);
+  const lti = createLti({ db, egress, platforms: config.platforms, publicUrl, toolKey: o.toolKey });
+  const operators = createOperators({ db, egress, configured: config.operators });
+  const feed = createFeed({ db, egress, codes, operators, audit, today });
+  const grades = createGrades({ db, lti, platforms: config.platforms, audit });
+  const operatorFor = () => config.default_operator ?? config.operators[0].id;
+
+  async function syncAll(actor = 'system') {
+    const out = {};
+    for (const op of config.operators) {
+      try { out[op.id] = await feed.syncOperator(op.id); } catch (e) { out[op.id] = { error: e.message }; }
+    }
+    out.grades = await grades.postPending().catch((e) => ({ error: e.message }));
+    audit(actor, 'sync', out);
+    return out;
+  }
+
+  // ---- sessions (instructor sessions travel in a form field; admin sessions in a first-party cookie)
+  function newSession(kind, fields = {}) {
+    const id = toB64u(randomBytes(24));
+    db.prepare('DELETE FROM sessions WHERE created < ?').run(Date.now() - SESSION_TTL);
+    db.prepare('INSERT INTO sessions (id, kind, platform_id, context_id, subject, created) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, kind, fields.platformId ?? null, fields.contextId ?? null, fields.subject ?? null, Date.now());
+    return id;
+  }
+  const session = (id, kind) => {
+    const s = id && db.prepare('SELECT * FROM sessions WHERE id = ? AND kind = ?').get(id, kind);
+    return s && Date.now() - s.created < SESSION_TTL ? s : null;
+  };
+  const cookie = (req, name) => req.headers.get('cookie')?.split(/;\s*/).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1);
+  const form = async (req) => Object.fromEntries(new URLSearchParams(await req.text()));
+
+  // ---- placements
+  function upsertPlacement(l) {
+    const c = l.custom;
+    const kind = c.pac_kind;
+    if (kind !== 'reading' && kind !== 'assessment') return null;
+    db.prepare(`INSERT INTO placements (platform_id, deployment_id, context_id, resource_link_id, title, kind, book, edition, chapter, vendor, assessment, created)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(platform_id, resource_link_id) DO UPDATE SET context_id = excluded.context_id, title = excluded.title`)
+      .run(l.platform.id, l.deploymentId, l.contextId, l.resourceLink.id, l.resourceLink.title ?? null, kind, c.pac_book ?? null, c.pac_edition ?? null,
+        c.pac_chapter ? Number(c.pac_chapter) : null, c.pac_vendor ?? null, c.pac_assessment ?? null, today());
+    const p = db.prepare('SELECT * FROM placements WHERE platform_id = ? AND resource_link_id = ?').get(l.platform.id, l.resourceLink.id);
+    if (l.ags?.lineitem && l.ags.scope?.includes(SCOPES.score))
+      db.prepare(`INSERT INTO line_items (placement_id, lineitem_url, score_maximum) VALUES (?, ?, 100)
+        ON CONFLICT(placement_id) DO UPDATE SET lineitem_url = excluded.lineitem_url`).run(p.id, l.ags.lineitem);
+    return p;
+  }
+
+  // ---- launches
+  async function studentLaunch(l, p) {
+    if (p.kind !== 'reading') return errorPage('Assessments are not available in this version yet.', 501);
+    const operatorId = operatorFor();
+    const entry = await operators.entry(operatorId);
+    const client = await operators.clientStatus(operatorId).catch(() => ({ ok: false }));
+    if (!client.ok) {
+      audit('system', 'client_pin_mismatch', { operator: operatorId, sha256: client.sha256 ?? null });
+      return errorPage('Course mode is unavailable right now because its software did not match the version your school approved. Please tell your instructor.', 503);
+    }
+    const { code } = await codes.findOrIssue({ platformId: l.platform.id, deploymentId: l.deploymentId, contextId: l.contextId, subject: l.subject, operatorId });
+    const cw = await codeWords(code, o.wordLists);
+    const frag = new URLSearchParams({ c: formatCode(code), e: p.edition ?? '' });
+    if (p.chapter) frag.set('ch', String(p.chapter));
+    return interstitial({ words: phrase(cw.words), origin: entry.course_mode_origin.replace(/\/$/, ''), path: `/book/${p.book}`, fragment: frag.toString(), title: p.title });
+  }
+
+  function staffView(l, p) {
+    const sid = newSession('staff', { platformId: l.platform.id, contextId: l.contextId, subject: l.subject });
+    const enrolled = db.prepare('SELECT COUNT(*) n FROM enrollments WHERE platform_id = ? AND context_id = ? AND retired_on IS NULL').get(l.platform.id, l.contextId).n;
+    const rows = db.prepare(`SELECT r.type, r.payload FROM results r JOIN enrollments e ON e.id = r.enrollment_id WHERE e.platform_id = ? AND e.context_id = ?`).all(l.platform.id, l.contextId)
+      .map((r) => JSON.parse(r.payload)).filter((x) => x.book === p.book && (p.chapter == null || x.chapter === p.chapter));
+    const completed = rows.filter((r) => r.type === 'chapter_complete').length;
+    const checks = rows.filter((r) => r.type === 'check_result');
+    const avg = checks.length ? Math.round((checks.reduce((s, c) => s + c.score / c.max_score, 0) / checks.length) * 100) : null;
+    const li = db.prepare('SELECT * FROM line_items WHERE placement_id = ?').get(p.id);
+    return page('PAC placement', `<h1>${esc(p.title ?? 'PAC reading')}</h1>
+<p>${esc(p.book)} edition ${esc(p.edition)}${p.chapter ? `, chapter ${esc(p.chapter)}` : ' (whole book)'}.</p>
+<table><tr><th>Students with a code in this course</th><td>${enrolled}</td></tr>
+<tr><th>Chapter completions received</th><td>${completed}</td></tr>
+<tr><th>Comprehension checks received</th><td>${checks.length}${avg != null ? ` (average ${avg}%)` : ''}</td></tr>
+<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync.' : 'Not graded.'}</td></tr></table>
+<form method="post" action="/staff/sync"><input type="hidden" name="session" value="${sid}"><button class="primary">Sync results now</button></form>
+<p class="muted">Results arrive from the operator's encrypted feed. Students see the same reading in course mode; this page shows only totals.</p>`);
+  }
+
+  async function deepLinkPicker(l) {
+    const settings = l.deepLinking;
+    const id = toB64u(randomBytes(24));
+    db.prepare('DELETE FROM deep_link_sessions WHERE created < ?').run(Date.now() - SESSION_TTL);
+    db.prepare(`INSERT INTO deep_link_sessions (id, platform_id, deployment_id, context_id, return_url, data, accept_line_item, created)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, l.platform.id, l.deploymentId, l.contextId ?? null, settings.deep_link_return_url, settings.data ?? null,
+      settings.accept_lineitem === false ? 0 : 1, Date.now());
+    const cat = await operators.catalog(operatorFor());
+    const multiple = settings.accept_multiple !== false;
+    const type = multiple ? 'checkbox' : 'radio';
+    const opts = cat.books.map((b) => `<fieldset><legend>${esc(b.title)} <span class="muted">(${esc(b.book_id)} edition ${esc(b.edition)})</span></legend>
+<label><input type="${type}" name="item" value="${esc(`${b.book_id}|${b.edition}|`)}"> Whole book</label>
+${b.chapters.map((c) => `<label><input type="${type}" name="item" value="${esc(`${b.book_id}|${b.edition}|${c.chapter}`)}"> Chapter ${esc(c.chapter)}: ${esc(c.title)}${c.check_id ? ' <span class="muted">(has a comprehension check)</span>' : ''}</label>`).join('')}
+</fieldset>`).join('');
+    return page('Add a PAC reading', `<h1>Add a reading</h1>
+<form method="post" action="/lti/deeplink/submit"><input type="hidden" name="dl" value="${id}">${opts}
+<label><input type="checkbox" name="graded" value="1"${settings.accept_lineitem === false ? ' disabled' : ' checked'}> Graded: the comprehension check score, or completion if the chapter has no check</label>
+<p><button class="primary">Add to course</button></p></form>
+<p class="muted">A placement names only the book, edition and chapter. It holds no codes or student data, and it keeps working if your school changes operators.</p>`);
+  }
+
+  async function deepLinkSubmit(req) {
+    const f = new URLSearchParams(await req.text());
+    const s = db.prepare('SELECT * FROM deep_link_sessions WHERE id = ?').get(f.get('dl') ?? '');
+    if (!s || Date.now() - s.created > SESSION_TTL) return errorPage('This page has expired. Please start again from your course.', 401);
+    db.prepare('DELETE FROM deep_link_sessions WHERE id = ?').run(s.id);
+    const platform = config.platforms.find((p) => p.id === s.platform_id);
+    const cat = await operators.catalog(operatorFor());
+    const graded = f.get('graded') === '1' && s.accept_line_item;
+    const items = f.getAll('item').map((v) => {
+      const [book, edition, chapter] = v.split('|');
+      const b = cat.books.find((x) => x.book_id === book && x.edition === edition);
+      if (!b) return null;
+      const ch = chapter ? b.chapters.find((c) => String(c.chapter) === chapter) : null;
+      const title = ch ? `${b.title}: ${ch.title}` : b.title;
+      const custom = { pac_kind: 'reading', pac_book: book, pac_edition: edition, ...(ch ? { pac_chapter: String(ch.chapter) } : {}) };
+      return {
+        type: 'ltiResourceLink', title, url: `${publicUrl}/lti/launch`, custom,
+        ...(graded && ch ? { lineItem: { scoreMaximum: 100, label: title, resourceId: `${book}/${edition}/${ch.chapter}`, tag: 'pac' } } : {}),
+      };
+    }).filter(Boolean);
+    const jwt = await lti.deepLinkResponse(platform, s.deployment_id, s.data, items);
+    audit('staff', 'deep_link', { platform: s.platform_id, context: s.context_id, items: items.map((i) => i.custom) });
+    return autoPost(s.return_url, { JWT: jwt });
+  }
+
+  // ---- admin
+  function adminGuard(req) {
+    return session(cookie(req, 'pac_admin'), 'admin');
+  }
+  function adminPage(title, body) {
+    return page(title, `<p><a href="/admin">Overview</a> · <a href="/admin/audit">Audit log</a></p>${body}`);
+  }
+  async function adminOverview() {
+    const ops = [];
+    for (const op of config.operators) {
+      let st, entry;
+      try { entry = await operators.entry(op.id); st = await operators.clientStatus(op.id); } catch (e) { st = { error: e.message }; }
+      ops.push(`<tr><td>${esc(op.id)}</td><td>${esc(entry?.course_mode_origin ?? '')}</td><td>${st.error ? `<span class="bad">${esc(st.error)}</span>`
+        : st.ok ? `<span class="ok">ok</span>${st.pinned ? ' (pinned)' : ' <span class="bad">(not pinned)</span>'}` : '<span class="bad">does not match pin</span>'}<br><code>${esc(st.sha256 ?? '')}</code></td></tr>`);
+    }
+    const ctx = db.prepare(`SELECT platform_id, context_id, COUNT(*) n, SUM(retired_on IS NULL) active FROM enrollments GROUP BY platform_id, context_id`).all();
+    const lastSync = db.prepare(`SELECT at, detail FROM audit_log WHERE action = 'sync' ORDER BY id DESC LIMIT 1`).get();
+    return adminPage('PAC connector', `<h1>PAC connector</h1>
+<h2>Operators</h2><table><tr><th>Operator</th><th>Course mode</th><th>Client release</th></tr>${ops.join('')}</table>
+<h2>Courses</h2><table><tr><th>Platform</th><th>Course context</th><th>Codes</th></tr>
+${ctx.map((c) => `<tr><td>${esc(c.platform_id)}</td><td><a href="/admin/context?platform=${encodeURIComponent(c.platform_id)}&context=${encodeURIComponent(c.context_id)}">${esc(c.context_id)}</a></td><td>${c.active} active, ${c.n - c.active} rotated</td></tr>`).join('')}</table>
+<h2>Feed</h2><p>Last sync: ${esc(lastSync?.at ?? 'never')}</p>${lastSync ? `<pre>${esc(JSON.stringify(JSON.parse(lastSync.detail), null, 1))}</pre>` : ''}
+<form method="post" action="/admin/sync"><button class="primary">Sync now</button></form>
+<h2>Outbound hosts allowed</h2><p>${egress.hosts().map((h) => `<code>${esc(h)}</code>`).join(' ')}</p>`);
+  }
+  function adminContext(platformId, contextId, actor) {
+    const rows = db.prepare(`SELECT e.*, (SELECT COUNT(*) FROM results r WHERE r.enrollment_id = e.id AND r.kind != 'profile') results
+      FROM enrollments e WHERE platform_id = ? AND context_id = ? ORDER BY subject, id`).all(platformId, contextId);
+    audit(actor, 'read_mapping', { platform: platformId, context: contextId, rows: rows.length });
+    return adminPage('Course codes', `<h1>Course ${esc(contextId)}</h1>
+<p class="muted">Reading this page is recorded in the audit log, because it links LMS users to their codes.</p>
+<table><tr><th>LMS user (subject)</th><th>Lookup ID</th><th>Issued</th><th>Status</th><th>Results</th><th></th></tr>
+${rows.map((r) => `<tr><td><code>${esc(r.subject)}</code></td><td><code>${esc(r.lookup_id.slice(0, 12))}…</code></td><td>${esc(r.issued)}</td>
+<td>${r.retired_on ? `rotated ${esc(r.retired_on)}` : 'active'}</td><td><a href="/admin/student?enrollment=${r.id}">${r.results}</a></td>
+<td>${r.retired_on ? '' : `<form method="post" action="/admin/rotate"><input type="hidden" name="enrollment" value="${r.id}"><button>Rotate code</button></form>`}</td></tr>`).join('')}</table>`);
+  }
+  function adminStudent(enrollmentId, actor) {
+    const e = db.prepare('SELECT * FROM enrollments WHERE id = ?').get(enrollmentId);
+    if (!e) return errorPage('No such enrollment', 404);
+    const rows = db.prepare(`SELECT * FROM results WHERE enrollment_id = ? ORDER BY seq`).all(enrollmentId);
+    audit(actor, 'inspect_results', { enrollment: e.id });
+    return adminPage('Student record', `<h1>Record for <code>${esc(e.subject)}</code></h1>
+<p class="muted">For inspection and amendment requests. This read is recorded in the audit log.</p>
+<table><tr><th>#</th><th>Date</th><th>Type</th><th>Content</th></tr>
+${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(r.type)}</td><td><code>${esc(r.payload)}</code></td></tr>`).join('')}</table>`);
+  }
+
+  // ---- router
+  return {
+    syncAll,
+    egress,
+    async handle(req) {
+      const url = new URL(req.url);
+      const path = url.pathname;
+      try {
+        if (path === '/') return new Response('PAC university connector (PacPort)\n', { headers: { 'content-type': 'text/plain', ...SECURITY_HEADERS } });
+        if (path.startsWith('/static/')) {
+          const f = o.staticFiles[path.slice(8)];
+          return f ? new Response(f.body, { headers: { 'content-type': f.type, ...SECURITY_HEADERS, 'cache-control': 'public, max-age=300' } }) : new Response('not found', { status: 404 });
+        }
+        if (path === '/lti/jwks') return Response.json({ keys: [o.toolKey.publicJwk] });
+        if (path === '/lti/config.json') return Response.json(canvasConfig(publicUrl, o.toolKey.publicJwk));
+        if (path === '/lti/login') {
+          const params = req.method === 'POST' ? await form(req) : Object.fromEntries(url.searchParams);
+          const r = lti.loginRedirect(params);
+          if (r.error) return errorPage('This learning system is not registered with the connector.', 400);
+          return new Response(null, { status: 302, headers: { location: r.redirect, ...SECURITY_HEADERS } });
+        }
+        if (path === '/lti/launch' && req.method === 'POST') {
+          const f = await form(req);
+          if (f.error) return errorPage('Your learning system could not complete the launch.', 400);
+          const l = await lti.validateLaunch(f.id_token, f.state);
+          if (l.messageType === 'LtiDeepLinkingRequest') {
+            if (!isStaff(l.roles)) return errorPage('Only instructors can add readings.', 403);
+            return deepLinkPicker(l);
+          }
+          if (l.messageType !== 'LtiResourceLinkRequest') return errorPage('Unsupported launch.', 400);
+          if (!l.contextId) return errorPage('PAC readings must be launched from a course.', 400);
+          const p = upsertPlacement(l);
+          if (!p) return errorPage('This link is not a PAC placement.', 400);
+          return isStaff(l.roles) ? staffView(l, p) : await studentLaunch(l, p);
+        }
+        if (path === '/lti/deeplink/submit' && req.method === 'POST') return deepLinkSubmit(req);
+        if (path === '/staff/sync' && req.method === 'POST') {
+          const f = await form(req);
+          const s = session(f.session, 'staff');
+          if (!s) return errorPage('This page has expired. Please open the reading again from your course.', 401);
+          const r = await syncAll(`staff:${s.platform_id}:${s.subject}`);
+          return page('Sync complete', `<h1>Sync complete</h1><pre>${esc(JSON.stringify(r, null, 1))}</pre><p class="muted">Open the reading again from your course to see updated totals.</p>`);
+        }
+        // admin
+        if (path === '/admin/login' && req.method === 'POST') {
+          const f = await form(req);
+          if (!o.adminPassword || !timingSafeEqual(f.password ?? '', o.adminPassword)) return page('Sign in', loginForm('Wrong password.'), { status: 401 });
+          const id = newSession('admin');
+          audit('admin', 'sign_in', null);
+          return new Response(null, { status: 303, headers: { location: '/admin', 'set-cookie': `pac_admin=${id}; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=3600`, ...SECURITY_HEADERS } });
+        }
+        if (path.startsWith('/admin')) {
+          if (!adminGuard(req)) return page('Sign in', loginForm(o.adminPassword ? '' : 'Admin sign-in is off: set ADMIN_PASSWORD.'), { status: 401 });
+          if (path === '/admin') return adminOverview();
+          if (path === '/admin/sync' && req.method === 'POST') { await syncAll('admin'); return new Response(null, { status: 303, headers: { location: '/admin' } }); }
+          if (path === '/admin/context') return adminContext(url.searchParams.get('platform'), url.searchParams.get('context'), 'admin');
+          if (path === '/admin/student') return adminStudent(Number(url.searchParams.get('enrollment')), 'admin');
+          if (path === '/admin/rotate' && req.method === 'POST') {
+            const f = await form(req);
+            const e = db.prepare('SELECT * FROM enrollments WHERE id = ?').get(Number(f.enrollment));
+            await codes.rotate(Number(f.enrollment));
+            audit('admin', 'rotate_code', { enrollment: Number(f.enrollment) });
+            return new Response(null, { status: 303, headers: { location: `/admin/context?platform=${encodeURIComponent(e.platform_id)}&context=${encodeURIComponent(e.context_id)}` } });
+          }
+          if (path === '/admin/audit') {
+            const rows = db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all();
+            return adminPage('Audit log', `<h1>Audit log</h1><table><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr>
+${rows.map((r) => `<tr><td>${esc(r.at)}</td><td>${esc(r.actor)}</td><td>${esc(r.action)}</td><td><code>${esc(r.detail ?? '')}</code></td></tr>`).join('')}</table>`);
+          }
+        }
+        return new Response('not found', { status: 404, headers: SECURITY_HEADERS });
+      } catch (e) {
+        if (e.status) return errorPage(`The launch could not be verified (${e.message}).`, e.status);
+        console.error('connector error:', e.code ?? e.message);
+        return errorPage('The connector hit an error. Please try again.', 500);
+      }
+    },
+  };
+}
+
+function loginForm(msg) {
+  return `<h1>Connector admin</h1>${msg ? `<p class="bad">${esc(msg)}</p>` : ''}
+<form method="post" action="/admin/login"><label>Password <input type="password" name="password" autocomplete="current-password"></label><p><button class="primary">Sign in</button></p></form>`;
+}
+
+function timingSafeEqual(a, b) {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  let d = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) d |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return d === 0;
+}
+
+/** Canvas developer key configuration (JSON URL format). Privacy level "anonymous": Canvas sends no names or emails. */
+export function canvasConfig(publicUrl, publicJwk) {
+  const target = `${publicUrl}/lti/launch`;
+  return {
+    title: 'PAC Course Readings',
+    description: 'Accountless course readings and checks through PAC. Students get a private course code; no outside party learns who they are.',
+    oidc_initiation_url: `${publicUrl}/lti/login`,
+    target_link_uri: target,
+    scopes: [SCOPES.lineitem, SCOPES.score],
+    public_jwk: publicJwk,
+    extensions: [{
+      domain: new URL(publicUrl).host, tool_id: 'pacport', platform: 'canvas.instructure.com', privacy_level: 'anonymous',
+      settings: {
+        text: 'PAC Course Readings',
+        placements: [
+          { placement: 'link_selection', message_type: 'LtiDeepLinkingRequest', target_link_uri: target },
+          { placement: 'assignment_selection', message_type: 'LtiDeepLinkingRequest', target_link_uri: target },
+        ],
+      },
+    }],
+    custom_fields: {},
+  };
+}

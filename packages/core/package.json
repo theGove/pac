@@ -1,0 +1,13 @@
+{
+  "name": "@pacport/core",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "PAC protocol computations: codes, key derivation, code words, sealed records, canonical JSON",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.js", "./wordlists": "./src/wordlists-node.js" },
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1"
+  }
+}

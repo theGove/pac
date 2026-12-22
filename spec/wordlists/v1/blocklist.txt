@@ -1,0 +1,3 @@
+# PAC code-word blocklist, v1 (draft; frozen when v1 is published).
+# One phrase per line: adjective noun1 noun2, lowercase, single spaces. # starts a comment.
+# A derived phrase that appears here is skipped, and derivation retries with info pac/codewords/v1/<n>.

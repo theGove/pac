@@ -1,0 +1,105 @@
+{
+  "description": "HKDF-SHA256(ikm = 26 ASCII bytes of the normalized code, salt = empty, info = label). Ed25519 seed used as RFC 8032 private key; X25519 private key used unhashed. Bytes are base64url without padding; lookup_id is lowercase hex.",
+  "vectors": [
+    {
+      "code": "AAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "lookup_id": "de66ac20c9a229f8c4f19923b06304a1ee7b295f6adb7329d330f5ed4fc7ebd5",
+      "sign_seed": "v2ZyfxKWFtmKrCPMWRhGGwk_aCN5_mMpu9rP0hdbW5g",
+      "sign_pub": "teGJB7xl3iNXy0N5M-9vA3TZm2sZF7V3eFWHQOr3jx8",
+      "enc_secret": "cFYzCiV6MO38QbeI3-nWNpsyuCKM_Cizcrfq6KEoMLQ",
+      "enc_pub": "m_MphnYBuZlx6t-_GYGnBuzeWEspiy1AdqngE6be_0o",
+      "codewords_hkdf_4": "ad194d40",
+      "assessments": [
+        {
+          "vendor_id": "vendor-a",
+          "assessment_id": "quiz-3",
+          "info": "pac/assess/v1/vendor-a/quiz-3",
+          "secret": "xVtyzOpi9BUTWllXJ932_JXRmBz4sLnsGxFRqF8_sXE",
+          "public": "TKqpx49fhesuQs0fAdesJljYy7oBE8KzktQpgL4RqTk"
+        },
+        {
+          "vendor_id": "vendor-b",
+          "assessment_id": "midterm",
+          "info": "pac/assess/v1/vendor-b/midterm",
+          "secret": "m2s7LJBr0oausB50m4IzQL5C2QgZc949mN6_HNWEKjQ",
+          "public": "zwCR1aULYtO-Doi0-CCjbdGZadJ8wi8LXUtdqQo72zA"
+        }
+      ]
+    },
+    {
+      "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
+      "lookup_id": "b0aa7821362a4afab34bbb5969aafa0a939007f171c1e97b8102b7ca419960c9",
+      "sign_seed": "JhovCYfj15MMP6aAjfqN_JKpXl-CjY2O3wQ8VaWNQwM",
+      "sign_pub": "D468991lZte_AOcocLHKx5Bo96M0HZRq_KGodujyw_4",
+      "enc_secret": "DNSKAgeX6wGsAkOVYHpMD5ThZHZIhxNVSSStjmTM9Zk",
+      "enc_pub": "fkyAROekWss1GE03qiqltVNNq5wOv6_yjSBXzF824ig",
+      "codewords_hkdf_4": "8931a011",
+      "assessments": [
+        {
+          "vendor_id": "vendor-a",
+          "assessment_id": "quiz-3",
+          "info": "pac/assess/v1/vendor-a/quiz-3",
+          "secret": "WEDJX2a_QdIzxq9MwRIILl-K47Rio_bTTvf-KGV6G0A",
+          "public": "D_MUqRTiFIbIXUPbUZQAgHpeo9DRAq9oVYvYBuzHUCo"
+        },
+        {
+          "vendor_id": "vendor-b",
+          "assessment_id": "midterm",
+          "info": "pac/assess/v1/vendor-b/midterm",
+          "secret": "7wobYTb-gTKgvPDYjuKi0UEQlY2PNrfcLBptfEQ8Q3Q",
+          "public": "9Uyzg5Blx_ZFxCKyuHtZJATJKAfPyDeMp0PzU4cocRI"
+        }
+      ]
+    },
+    {
+      "code": "ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+      "lookup_id": "afd31b0599742265af1609b04ba9398a1dc262055cc38d94a46ce6b1941e77c7",
+      "sign_seed": "QlJUviZJaGwutJplSGLD5Z8oLqxkVkXIPUEEzQskm48",
+      "sign_pub": "_ow_rP21RBevWhtt-4yJg3ONT9RfJItZNglsKi-rCjw",
+      "enc_secret": "8B1VWYzfuMlD20oOD4JdWNbM5QC3rNCWwTpndIqviHM",
+      "enc_pub": "0rD_tqhWy7MV_j6kubVOQecG7mFxYrlnU2R0NnvQVh8",
+      "codewords_hkdf_4": "617a4d96",
+      "assessments": [
+        {
+          "vendor_id": "vendor-a",
+          "assessment_id": "quiz-3",
+          "info": "pac/assess/v1/vendor-a/quiz-3",
+          "secret": "Qkb6KXocoqmnClv6jYojUBYPR9E5NlLeWx41WGboQIM",
+          "public": "nlhVZIxjUSNuzZdYM3pEbjH1llWJwgy393B3MeuEtj4"
+        },
+        {
+          "vendor_id": "vendor-b",
+          "assessment_id": "midterm",
+          "info": "pac/assess/v1/vendor-b/midterm",
+          "secret": "A0HYx_see6Ccy1qg5bBOZWOzM-P1Ul7uUmilRrJ-nJw",
+          "public": "fVyD7Emtgy99R3wzPzAku48Z8Y_YaNALKacDkmQeBhk"
+        }
+      ]
+    },
+    {
+      "code": "23456723456723456723456723",
+      "lookup_id": "6cf0d79e6270278c467e77504be0c1650f63bd734d03e9b32a3c3b1c01c5471d",
+      "sign_seed": "AZ_3WVCvhEC5qxylO8aIwWzdNfefAUTdoH8mJmd4rMI",
+      "sign_pub": "_6aDPsgiY78wp2HWeMZtZZxVaxkxzLjD889hVW04ztI",
+      "enc_secret": "6rthjbcfcYC-sjiCCi3hks0M12GYL5JHAEUslye-ICU",
+      "enc_pub": "QphUlWvLmrlyQforAB2_-Dhk-bHk0RJim2WxQ10GtTo",
+      "codewords_hkdf_4": "2bb75b32",
+      "assessments": [
+        {
+          "vendor_id": "vendor-a",
+          "assessment_id": "quiz-3",
+          "info": "pac/assess/v1/vendor-a/quiz-3",
+          "secret": "C2te0o8hKM4ByDPbnjDSuEFkoutFzE-pifDoKy9VzvE",
+          "public": "nnxe1JwGFDIYv-3lSGNrGy3jEED9AUGntcPS_6vRLl4"
+        },
+        {
+          "vendor_id": "vendor-b",
+          "assessment_id": "midterm",
+          "info": "pac/assess/v1/vendor-b/midterm",
+          "secret": "ysL-iZi9ZNoUoguN0OVmkC3Lm8Qg2McoWQygFKL9L0M",
+          "public": "yBeazAKDYcFy2IVUd4IxhcnQCz3oxEZS7WnD_9YClDQ"
+        }
+      ]
+    }
+  ]
+}

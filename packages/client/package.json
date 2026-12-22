@@ -1,0 +1,9 @@
+{
+  "name": "@pacport/client",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Reference PAC course-mode client: a static web app with no login",
+  "license": "Apache-2.0",
+  "scripts": { "build": "node scripts/build.js" },
+  "dependencies": { "@pacport/core": "0.1.0" }
+}

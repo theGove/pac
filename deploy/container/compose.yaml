@@ -1,0 +1,52 @@
+# Test deployment: connector, dev operator, and a one-off job that builds the client and the sample bundle.
+# Secrets come from .env next to this file (see .env.example). Caddy on the host terminates TLS.
+services:
+  connector:
+    image: pacport
+    build: { context: ../.., dockerfile: deploy/container/Dockerfile }
+    restart: unless-stopped
+    environment:
+      CONFIG_FILE: /config/connector.json
+      DATA_DIR: /data
+      CODE_KEY: ${CODE_KEY:?set CODE_KEY in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      PORT: "8787"
+    volumes:
+      - ./connector.json:/config/connector.json:ro
+      - connector-data:/data
+    ports: ["127.0.0.1:8787:8787"]
+
+  operator:
+    image: pacport
+    restart: unless-stopped
+    command: ["node", "packages/dev-operator/src/server.js"]
+    environment:
+      DATA_DIR: /data
+      PUBLIC_URL: ${OPERATOR_URL:?set OPERATOR_URL}
+      COURSE_MODE_ORIGIN: ${CLIENT_URL:?set CLIENT_URL}
+      CLIENT_MANIFEST_URL: ${CLIENT_URL}/.well-known/pac/client-release.json
+      BUNDLES_DIR: /bundles
+      PORT: "8788"
+    volumes:
+      - operator-data:/data
+      - ./out/bundles:/bundles:ro
+    ports: ["127.0.0.1:8788:8788"]
+
+  # docker compose run --rm build  -> writes ./out/client and ./out/bundles
+  build:
+    image: pacport
+    profiles: ["build"]
+    user: root
+    environment:
+      OPERATOR_API: ${OPERATOR_URL}
+      SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}
+    volumes:
+      - ./out:/out
+      - operator-data:/operator-data:ro
+    entrypoint: ["sh", "/app/deploy/container/build-static.sh"]
+
+volumes:
+  connector-data:
+  operator-data:
+# Site-specific settings (for example extra_hosts so containers reach the LMS through the host's
+# reverse proxy) go in compose.override.yaml, which is not committed.

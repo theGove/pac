@@ -1,0 +1,11 @@
+{
+  "title": "Pond Life: A Short Field Guide",
+  "license": "CC BY 4.0",
+  "attribution": "Pond Life: A Short Field Guide, a PacPort sample book, CC BY 4.0.",
+  "free_url": "https://github.com/theGove/pac/tree/main/examples/books/pond-life",
+  "chapters": [
+    { "chapter": 1, "title": "What Makes a Pond", "path": "ch1.html" },
+    { "chapter": 2, "title": "Who Lives There", "path": "ch2.html" },
+    { "chapter": 3, "title": "A Pond Through the Year", "path": "ch3.html" }
+  ]
+}

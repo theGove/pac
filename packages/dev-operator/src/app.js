@@ -1,0 +1,245 @@
+/**
+ * Development operator. Implements the operator side of PAC that PacPort's client and connector
+ * talk to: profiles, events, comprehension checks, the open feed (prefix and snapshot), the catalog
+ * and a mirror of signed release bundles. It keeps no IP addresses and writes no access log.
+ */
+import { gzipSync } from 'node:zlib';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  canonicalJson, fromB64u, keyId, publicKeyFor, seal, signBytes, signCanonical, toB64u, utf8, canonicalBytes,
+  verifyBytes, verifyCanonical, sha256, toHex,
+} from '@pacport/core';
+
+const LOOKUP = /^[0-9a-f]{64}$/;
+const B64U = /^[A-Za-z0-9_-]+$/;
+const MAX_RECORDS = 2000;
+const MAX_CIPHERTEXT = 8192;
+const PAGE = 5000;
+export const PREFIX_LENGTH = 3;
+
+/**
+ * @param {{ db: import('node:sqlite').DatabaseSync, operatorId: string, name?: string, publicUrl: string,
+ *   courseModeOrigin: string, clientManifestUrl?: string, authSecret: Uint8Array, bundlesDir: string,
+ *   checks: Record<string, any>, today?: () => string }} o
+ */
+export async function createOperator(o) {
+  const { db } = o;
+  const today = o.today ?? (() => new Date().toISOString().slice(0, 10));
+  const authPub = publicKeyFor(o.authSecret);
+  const authKeyId = await keyId(authPub);
+  const limiter = rateLimiter(120, 60_000);
+
+  const q = {
+    profile: db.prepare('SELECT * FROM profiles WHERE lookup_id = ?'),
+    insertProfile: db.prepare('INSERT INTO profiles (lookup_id, sign_pub, enc_pub, created, last_active) VALUES (?, ?, ?, ?, ?)'),
+    touch: db.prepare('UPDATE profiles SET last_active = ?, record_count = record_count + 1 WHERE lookup_id = ?'),
+    nextSeq: db.prepare('SELECT COALESCE(MAX(seq), -1) + 1 AS n FROM records WHERE lookup_id = ?'),
+    insertRecord: db.prepare('INSERT INTO records (lookup_id, seq, kind, date, body) VALUES (?, ?, ?, ?, ?)'),
+    prefix: db.prepare(`SELECT body FROM records WHERE lookup_id >= ? AND lookup_id < ? AND date >= ?
+      ORDER BY lookup_id, seq LIMIT ? OFFSET ?`),
+    upTo: db.prepare('SELECT body FROM records WHERE date <= ? ORDER BY lookup_id, seq'),
+    del: db.prepare('DELETE FROM profiles WHERE lookup_id = ?'),
+    delRecords: db.prepare('DELETE FROM records WHERE lookup_id = ?'),
+  };
+
+  function append(lookupId, kind, fields) {
+    const seq = q.nextSeq.get(lookupId).n;
+    const date = today();
+    const record = { lookup_id: lookupId, seq, kind, date, ...fields };
+    q.insertRecord.run(lookupId, seq, kind, date, canonicalJson(record));
+    q.touch.run(date, lookupId);
+    return record;
+  }
+
+  const cors = (extra = {}) => ({
+    'access-control-allow-origin': o.courseModeOrigin,
+    'access-control-allow-methods': 'GET, POST, DELETE',
+    'access-control-allow-headers': 'content-type',
+    'access-control-max-age': '600',
+    vary: 'origin',
+    'referrer-policy': 'no-referrer',
+    'cache-control': 'no-store',
+    ...extra,
+  });
+  const json = (v, status = 200, h = {}) => new Response(JSON.stringify(v), { status, headers: cors({ 'content-type': 'application/json', ...h }) });
+  const err = (code, status = 400) => json({ error: code }, status);
+  const publicHeaders = { 'access-control-allow-origin': '*', 'referrer-policy': 'no-referrer' };
+
+  async function readJson(request, max = 32_768) {
+    const text = await request.text();
+    if (text.length > max) throw Object.assign(new Error('too_large'), { status: 413 });
+    try { return JSON.parse(text); } catch { throw Object.assign(new Error('invalid_json'), { status: 400 }); }
+  }
+
+  function catalog() {
+    const books = [];
+    if (existsSync(o.bundlesDir)) for (const book of readdirSync(o.bundlesDir)) {
+      for (const edition of readdirSync(join(o.bundlesDir, book))) {
+        const mf = join(o.bundlesDir, book, edition, 'manifest.json');
+        if (!existsSync(mf)) continue;
+        const m = JSON.parse(readFileSync(mf, 'utf8'));
+        books.push({
+          book_id: m.book_id, edition: m.edition, title: m.title, publisher_id: m.publisher_id,
+          chapters: m.toc.map((c) => ({ chapter: c.chapter, title: c.title, check_id: checkFor(m.book_id, m.edition, c.chapter) })),
+        });
+      }
+    }
+    return { operator_id: o.operatorId, books, assessments: [] };
+  }
+  const checkFor = (book, edition, chapter) =>
+    Object.entries(o.checks).find(([, c]) => c.book === book && c.edition === edition && c.chapter === chapter)?.[0];
+
+  function scoreCheck(check, answers) {
+    const given = new Map((Array.isArray(answers) ? answers : []).map((a) => [String(a.id), a.value]));
+    const item_results = check.items.map((it) => {
+      const v = given.get(it.id);
+      let correct = false;
+      if (it.kind === 'choice') correct = v === it.answer;
+      else if (it.kind === 'numeric') correct = typeof v === 'number' && Math.abs(v - it.answer) <= (it.tolerance ?? 0);
+      else if (it.kind === 'short') correct = typeof v === 'string' && v.trim().toLowerCase() === String(it.answer).toLowerCase();
+      return { id: it.id, correct };
+    });
+    return { score: item_results.filter((r) => r.correct).length, max_score: check.items.length, item_results };
+  }
+
+  const snapshots = new Map();
+  function snapshot(date) {
+    if (snapshots.has(date)) return snapshots.get(date);
+    const lines = q.upTo.all(date).map((r) => r.body);
+    const parts = [];
+    for (let i = 0; i < Math.max(lines.length, 1); i += 100_000) parts.push(gzipSync(lines.slice(i, i + 100_000).map((l) => l + '\n').join('')));
+    const s = { parts, count: lines.length };
+    if (date < today()) snapshots.set(date, s); // today's snapshot is still growing
+    return s;
+  }
+
+  return async function handle(request) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const m = (re) => path.match(re);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors() });
+    if (request.method !== 'GET' && !limiter(request.clientAddress)) return err('rate_limited', 429);
+    try {
+      // ---- registry-style operator entry and catalog
+      if (path === '/operator.json')
+        return json({
+          operator_id: o.operatorId, name: o.name ?? o.operatorId, course_mode_origin: o.courseModeOrigin,
+          feed_endpoint: o.publicUrl, catalog_url: `${o.publicUrl}/catalog.json`, client_manifest_url: o.clientManifestUrl,
+          auth_key: { key_id: authKeyId, public_key: toB64u(authPub) },
+        }, 200, publicHeaders);
+      if (path === '/catalog.json') return json(catalog(), 200, publicHeaders);
+
+      // ---- bundle mirror
+      let r;
+      if ((r = m(/^\/books\/([a-z0-9-]+)\/([0-9A-Za-z.-]+)\/(manifest\.json|manifest\.sig|files\/[0-9a-f]{64})$/))) {
+        const file = join(o.bundlesDir, r[1], r[2], r[3]);
+        if (!existsSync(file)) return err('not_found', 404);
+        return new Response(readFileSync(file), { headers: cors({ 'content-type': 'application/octet-stream', 'cache-control': 'public, max-age=31536000, immutable' }) });
+      }
+
+      // ---- profiles
+      if (path === '/profiles' && request.method === 'POST') {
+        const b = await readJson(request);
+        if (!LOOKUP.test(b.lookup_id) || !B64U.test(b.sign_pub) || !B64U.test(b.enc_pub)) return err('invalid_profile');
+        if (fromB64u(b.sign_pub).length !== 32 || fromB64u(b.enc_pub).length !== 32) return err('invalid_profile');
+        const existing = q.profile.get(b.lookup_id);
+        if (existing) {
+          if (existing.sign_pub !== b.sign_pub || existing.enc_pub !== b.enc_pub) return err('profile_conflict', 409);
+          return json({ status: 'exists' });
+        }
+        q.insertProfile.run(b.lookup_id, b.sign_pub, b.enc_pub, today(), today());
+        append(b.lookup_id, 'profile', { sign_pub: b.sign_pub, enc_pub: b.enc_pub });
+        return json({ status: 'created' }, 201);
+      }
+      if ((r = m(/^\/profiles\/([0-9a-f]{64})\/events$/)) && request.method === 'POST') {
+        const p = q.profile.get(r[1]);
+        if (!p) return err('unknown_profile', 404);
+        if (p.record_count >= MAX_RECORDS) return err('storage_full', 507);
+        const b = await readJson(request);
+        if (typeof b.ciphertext !== 'string' || b.ciphertext.length > MAX_CIPHERTEXT || !B64U.test(b.ciphertext)) return err('invalid_event');
+        if (!verifyBytes(fromB64u(b.ciphertext), b.signature, fromB64u(p.sign_pub))) return err('bad_signature', 403);
+        const rec = append(r[1], 'event', { ciphertext: b.ciphertext, signature: b.signature });
+        return json({ seq: rec.seq }, 201);
+      }
+      if ((r = m(/^\/profiles\/([0-9a-f]{64})$/)) && request.method === 'DELETE') {
+        const p = q.profile.get(r[1]);
+        if (!p) return err('unknown_profile', 404);
+        const b = await readJson(request);
+        if (!verifyCanonical({ action: 'delete_profile', lookup_id: r[1] }, b.signature, fromB64u(p.sign_pub))) return err('bad_signature', 403);
+        q.delRecords.run(r[1]);
+        q.del.run(r[1]);
+        return json({ status: 'deleted' });
+      }
+
+      // ---- comprehension checks: scored in memory, only the sealed result is kept
+      if ((r = m(/^\/checks\/([A-Za-z0-9._-]+)$/)) && request.method === 'GET') {
+        const c = o.checks[r[1]];
+        if (!c) return err('not_found', 404);
+        return json({ check_id: r[1], title: c.title, items: c.items.map(({ answer, tolerance, ...it }) => it) });
+      }
+      if ((r = m(/^\/checks\/([A-Za-z0-9._-]+)\/submit$/)) && request.method === 'POST') {
+        const c = o.checks[r[1]];
+        if (!c) return err('not_found', 404);
+        const b = await readJson(request);
+        const p = LOOKUP.test(b.lookup_id) && q.profile.get(b.lookup_id);
+        if (!p) return err('unknown_profile', 404);
+        const signed = { check_id: r[1], lookup_id: b.lookup_id, answers: b.answers };
+        if (!verifyCanonical(signed, b.signature, fromB64u(p.sign_pub))) return err('bad_signature', 403);
+        let result = scoreCheck(c, b.answers);
+        const plaintext = { v: 1, type: 'check_result', check_id: r[1], book: c.book, chapter: c.chapter, ...result, date: today() };
+        const ct = seal(canonicalBytes(plaintext), fromB64u(p.enc_pub));
+        append(b.lookup_id, 'check', { ciphertext: toB64u(ct), signature: signBytes(ct, o.authSecret), signer_key_id: authKeyId });
+        const reply = { score: result.score, max_score: result.max_score, item_results: result.item_results };
+        result = null; // plaintext answers and score are not kept
+        return json(reply);
+      }
+
+      // ---- open feed
+      if ((r = m(/^\/feed\/prefix\/([0-9a-f]+)$/)) && request.method === 'GET') {
+        if (r[1].length !== PREFIX_LENGTH) return err('prefix_length', 400);
+        const since = url.searchParams.get('since') ?? '0000-00-00';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(since) && since !== '0000-00-00') return err('invalid_since');
+        const offset = Number(url.searchParams.get('cursor') ?? 0) | 0;
+        const hi = (parseInt(r[1], 16) + 1).toString(16).padStart(PREFIX_LENGTH, '0');
+        const rows = q.prefix.all(r[1], hi.length > PREFIX_LENGTH ? 'g' : hi, since, PAGE + 1, offset);
+        const more = rows.length > PAGE;
+        const body = rows.slice(0, PAGE).map((x) => x.body + '\n').join('');
+        return new Response(gzipSync(body), {
+          headers: { ...publicHeaders, 'access-control-allow-origin': '*', 'access-control-expose-headers': 'pac-next',
+            'content-type': 'application/jsonl', 'content-encoding': 'gzip', 'cache-control': 'no-store',
+            ...(more ? { 'pac-next': String(offset + PAGE) } : {}) },
+        });
+      }
+      if ((r = m(/^\/feed\/snapshots\/(\d{4}-\d{2}-\d{2})$/))) {
+        if (r[1] > today()) return err('not_found', 404);
+        const s = snapshot(r[1]);
+        const parts = [];
+        for (let i = 0; i < s.parts.length; i++)
+          parts.push({ url: `${o.publicUrl}/feed/snapshots/${r[1]}/parts/${i}`, records: Math.min(100_000, s.count - i * 100_000), sha256: toHex(await sha256(s.parts[i])) });
+        const index = { format: 'pac-snapshot/1', operator_id: o.operatorId, date: r[1], parts };
+        return json({ index, key_id: authKeyId, signature: signCanonical(index, o.authSecret) }, 200, publicHeaders);
+      }
+      if ((r = m(/^\/feed\/snapshots\/(\d{4}-\d{2}-\d{2})\/parts\/(\d+)$/))) {
+        const part = snapshot(r[1]).parts[Number(r[2])];
+        if (!part) return err('not_found', 404);
+        return new Response(part, { headers: { ...publicHeaders, 'content-type': 'application/gzip' } });
+      }
+      if (path === '/') return new Response('PAC development operator. Not a production service.\n', { headers: { 'content-type': 'text/plain' } });
+      return err('not_found', 404);
+    } catch (e) {
+      return err(e.status ? e.message : 'internal', e.status ?? 500);
+    }
+  };
+}
+
+/** Per-address limits kept in memory only; addresses are never written anywhere. */
+function rateLimiter(max, windowMs) {
+  const hits = new Map();
+  return (addr = 'unknown') => {
+    const now = Date.now();
+    const h = hits.get(addr);
+    if (!h || now - h.start > windowMs) { hits.set(addr, { start: now, n: 1 }); if (hits.size > 10000) hits.clear(); return true; }
+    return ++h.n <= max;
+  };
+}

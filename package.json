@@ -1,0 +1,22 @@
+{
+  "name": "pac",
+  "private": true,
+  "type": "module",
+  "description": "PAC specification and PacPort, its reference implementation",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "vectors": "node packages/core/scripts/make-vectors.js",
+    "check:types": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "vitest": "5.1.2"
+  }
+}

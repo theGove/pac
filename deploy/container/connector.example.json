@@ -1,0 +1,19 @@
+{
+  "public_url": "https://pacport.example.edu",
+  "platforms": [
+    {
+      "id": "canvas",
+      "issuer": "https://canvas.instructure.com",
+      "client_id": "<developer key client ID>",
+      "deployment_ids": ["<deployment ID>"],
+      "auth_endpoint": "https://canvas.example.edu/api/lti/authorize_redirect",
+      "token_endpoint": "https://canvas.example.edu/login/oauth2/token",
+      "jwks_url": "https://canvas.example.edu/api/lti/security/jwks"
+    }
+  ],
+  "operators": [
+    { "id": "dev-operator", "registry_url": "https://pac-operator.example.org/operator.json", "pinned_client_sha256": "<sha256 of client-release.json>" }
+  ],
+  "default_operator": "dev-operator",
+  "feed_interval_minutes": 1440
+}

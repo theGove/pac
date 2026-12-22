@@ -1,0 +1,43 @@
+{
+  "description": "Uppercase, drop every character outside A-Z and 2-7, then require exactly 26 characters.",
+  "valid": [
+    {
+      "input": "k7qm-4xrt-2wpl-z3bn-c5df-ghj6-vy",
+      "normalized": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY"
+    },
+    {
+      "input": "K7QM 4XRT 2WPL Z3BN C5DF GHJ6 VY",
+      "normalized": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY"
+    },
+    {
+      "input": "  k7qm4xrt2wplz3bnc5dfghj6vy\n",
+      "normalized": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY"
+    },
+    {
+      "input": "K7QM-4XRT-0189-2WPLZ3BNC5DFGHJ6VY",
+      "normalized": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY"
+    }
+  ],
+  "invalid": [
+    {
+      "input": "",
+      "error": "invalid_code"
+    },
+    {
+      "input": "K7QM-4XRT",
+      "error": "invalid_code"
+    },
+    {
+      "input": "K7QM4XRT2WPLZ3BNC5DFGHJ6VYA",
+      "error": "invalid_code"
+    },
+    {
+      "input": "01890189018901890189018901",
+      "error": "invalid_code"
+    },
+    {
+      "input": "ÄK7QM4XRT2WPLZ3BNC5DFGHJ6V",
+      "error": "invalid_code"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "description": "ciphertext = crypto_box_seal(canonical, enc_pub) with the given ephemeral secret: eph_pub || crypto_box(canonical, nonce = BLAKE2b-192(eph_pub || enc_pub), enc_pub, eph_secret). signature = Ed25519(sign_seed) over the raw ciphertext bytes. Keys come from derivation.json for the same code.",
+  "vectors": [
+    {
+      "code": "AAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "plaintext": {
+        "v": 1,
+        "type": "chapter_complete",
+        "book": "intro-bio",
+        "chapter": 3,
+        "date": "2026-11-21"
+      },
+      "canonical": "{\"book\":\"intro-bio\",\"chapter\":3,\"date\":\"2026-11-21\",\"type\":\"chapter_complete\",\"v\":1}",
+      "eph_secret": "5ORQDIZi8HQpmzBUucdpbrW0h_YoQCCZdRWYDlUqhsc",
+      "eph_pub": "JGS500n3DYJdmyIDmOrDYNjRhwOdRbL_56L67Qz6FAA",
+      "ciphertext": "JGS500n3DYJdmyIDmOrDYNjRhwOdRbL_56L67Qz6FAAfCFg0G1n-d0YgysPWsOqw0pyfiA4txjfpZXgEYhwPPCTtv7gEAdEy9mUanwS9Me1Sa-EPBTcJBvl239LLgfwqrNcscOTj5aoy8tH5nlsjxwRQojbiy9nJdVpqBCN-0ORruIfl",
+      "signature": "z6bM0q68zPo5yXsaVRIgEywLpWNITsT1zaUTNaFgUmBJxJgy4-WMddnVr6sHzsRIk6NkXyqtXTl4DudqQv0VCg"
+    },
+    {
+      "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
+      "plaintext": {
+        "v": 1,
+        "type": "section_complete",
+        "book": "intro-bio",
+        "chapter": 3,
+        "section": "3.2",
+        "date": "2026-11-21"
+      },
+      "canonical": "{\"book\":\"intro-bio\",\"chapter\":3,\"date\":\"2026-11-21\",\"section\":\"3.2\",\"type\":\"section_complete\",\"v\":1}",
+      "eph_secret": "4nOqCLfqT75dvXM0-XUikxtaR2NIpeomViApuiq6NUE",
+      "eph_pub": "_v2HntlM9rG240vPAn5SJ4dVqlcgbJhlitDgsr6LCwY",
+      "ciphertext": "_v2HntlM9rG240vPAn5SJ4dVqlcgbJhlitDgsr6LCwYwNuZEcx6GaSlaQWAyOevW0dOxgjwWMydD1x-lM1YiUrEkC99-t_LI0gN4HdUtqLHOeSsKljXRemnZWewFCr0Q6KjZQptCNGIl48mto6Fxx9WIrmqwv0M0uplsVymchp0vBRPHi1lTDzUwroD2B8WhJ5NueA",
+      "signature": "kDzTW-vy11095PnsrxG9cuXLGg6GiYIo_JS3kkL6yPephfptH5ci7818c6ILB3VUkUed0864bbM8bjxphVj_Bg"
+    },
+    {
+      "code": "ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+      "plaintext": {
+        "v": 1,
+        "type": "check_result",
+        "check_id": "intro-bio/1e/ch3",
+        "score": 4,
+        "max_score": 5,
+        "item_results": [
+          {
+            "id": "q1",
+            "correct": true
+          },
+          {
+            "id": "q2",
+            "correct": false
+          }
+        ],
+        "date": "2026-11-22"
+      },
+      "canonical": "{\"check_id\":\"intro-bio/1e/ch3\",\"date\":\"2026-11-22\",\"item_results\":[{\"correct\":true,\"id\":\"q1\"},{\"correct\":false,\"id\":\"q2\"}],\"max_score\":5,\"score\":4,\"type\":\"check_result\",\"v\":1}",
+      "eph_secret": "Tz-CZaPgfJKoQI_BdjTCCmMOro8pYAGC9ASzSqZaZs0",
+      "eph_pub": "vBSsdcOpRTJX5jwBoPfULlvPhAXz-0qqk1_vM6BxJiQ",
+      "ciphertext": "vBSsdcOpRTJX5jwBoPfULlvPhAXz-0qqk1_vM6BxJiTFjJr8pGc9sz3CKTdOqyj-VLXWlh9DrRXXCwEUbExk4vXLCl1dr-4hdpVyJ2feYlvJM9Rmz2VdxBKXrcnGPrarNRMwbjHt3la7hEBEai6CEtnngqv7gnR-ZbEyv6UVIPfB_sj0YYG8S96Kf2WME34jr0rrRsrepSqQ49qLPEwnY96qJ6zF8GLRvY2wiQJkBV_K0YYU-TgMH6ynP9-gcFiSRgdQHQz2y2zuJ3dZODUX2FwvDLPZ5_ZVLT7jg_S4RQ",
+      "signature": "6L8jOCAjtuGD8eHqxPyTqZ0_V9NZ6tAnEKuj1p9M2ZbePgHedkpkz_hdStVHlNGbb1zEquxM7ZkDesFN_zOWDg"
+    }
+  ]
+}
