@@ -1,0 +1,49 @@
+# Setting up the connector with Canvas
+
+## 1. Run the connector
+
+See [deploy/container](../deploy/container): copy `connector.example.json` to `connector.json` and `.env.example` to
+`.env`, fill them in, then:
+
+```
+docker build -f deploy/container/Dockerfile -t pacport .
+cd deploy/container && docker compose up -d connector
+```
+
+The connector creates its LTI signing key (RS256, 2048 bits) in its data volume on first start and publishes the
+tool configuration at `https://<connector>/lti/config.json`.
+
+## 2. Register a developer key
+
+In Canvas: **Admin → Developer Keys → + Developer Key → LTI Key**, method **Enter URL**, and paste
+`https://<connector>/lti/config.json`. Turn the key **On**. The configuration asks for privacy level *anonymous*
+(Canvas sends no names or emails) and only the AGS line item and score scopes.
+
+Then **Settings → Apps → + App → By Client ID** in the account or course, with the key's client ID. Note the
+deployment ID (the app's gear menu → Deployment Id).
+
+For a development Canvas you can do both steps with [register-canvas-tool.rb](../deploy/canvas-e2e/register-canvas-tool.rb).
+
+Canvas checks tool signatures with its own LTI keys. A development Canvas ships 512-bit example keys in
+`config/dynamic_settings.yml`, which current JWT libraries (including `jose`) refuse; replace them with a 2048-bit key.
+
+## 3. Finish the connector configuration
+
+In `connector.json`, set the platform's `client_id` and `deployment_ids`, with Canvas's endpoints:
+
+| Setting | Value |
+| --- | --- |
+| `issuer` | `https://canvas.instructure.com` (or your Canvas's `lti_iss`) |
+| `auth_endpoint` | `https://<canvas>/api/lti/authorize_redirect` |
+| `token_endpoint` | `https://<canvas>/login/oauth2/token` |
+| `jwks_url` | `https://<canvas>/api/lti/security/jwks` |
+
+Restart the connector.
+
+## 4. Place a reading
+
+In a course, **Modules → + (Add Item) → External Tool → PAC Course Readings**. The picker lists the operator's
+catalog; choose a chapter and keep **Graded** ticked to get a gradebook column. Publish the module.
+
+Students open the item, see their three code words, and continue to course mode in a new tab. Scores reach the
+gradebook after the next feed sync (`feed_interval_minutes`, or **Sync results now** on the instructor view).

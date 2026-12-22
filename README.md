@@ -24,7 +24,8 @@ published; do not deploy any of this with real students.
 | [packages/dev-operator](packages/dev-operator) | A minimal operator for development and tests. Not a production operator | Apache-2.0 |
 | [examples/books/pond-life](examples/books/pond-life) | A tiny sample book used in tests | CC BY 4.0 |
 | [deploy/container](deploy/container) | Docker Compose for a test deployment | Apache-2.0 |
-| [docs/](docs/) | Design notes and setup guides | CC BY 4.0 |
+| [docs/](docs/) | [Implementation notes](docs/design.md) and the [Canvas setup guide](docs/setup-canvas.md) | CC BY 4.0 |
+| [deploy/canvas-e2e](deploy/canvas-e2e) | Browser tests against a real Canvas (Playwright) | Apache-2.0 |
 
 ## Develop
 
