@@ -1,0 +1,60 @@
+{
+  "description": "n = big-endian uint32 of HKDF(code, \"pac/codewords/v1\", 4); words = adjectives[(n>>22)&1023], nouns1[(n>>12)&1023], nouns2[(n>>2)&1023]. Blocked phrases retry with info \"pac/codewords/v1/<attempt>\".",
+  "list_version": "v1",
+  "vectors": [
+    {
+      "code": "AAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "n": 2904116544,
+      "attempt": 0,
+      "words": [
+        "rustic",
+        "hatchling",
+        "steam"
+      ],
+      "phrase": "Rustic Hatchling Steam"
+    },
+    {
+      "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
+      "n": 2301730833,
+      "attempt": 0,
+      "words": [
+        "nubby",
+        "rutabaga",
+        "airliner"
+      ],
+      "phrase": "Nubby Rutabaga Airliner"
+    },
+    {
+      "code": "ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+      "n": 1635405206,
+      "attempt": 0,
+      "words": [
+        "herbal",
+        "tentacle",
+        "streetcar"
+      ],
+      "phrase": "Herbal Tentacle Streetcar"
+    },
+    {
+      "code": "23456723456723456723456723",
+      "n": 733436722,
+      "attempt": 0,
+      "words": [
+        "crafty",
+        "starfish",
+        "riverbank"
+      ],
+      "phrase": "Crafty Starfish Riverbank"
+    }
+  ],
+  "blocklist_retry": {
+    "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
+    "extra_blocked_phrase": "nubby rutabaga airliner",
+    "attempt": 1,
+    "words": [
+      "alight",
+      "tiger",
+      "dustpan"
+    ]
+  }
+}

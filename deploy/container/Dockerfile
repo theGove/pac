@@ -13,5 +13,6 @@ RUN npm ci --include=dev --ignore-scripts
 COPY spec spec
 COPY packages packages
 COPY examples examples
+RUN mkdir -p /data && chown node:node /data
 USER node
 CMD ["node", "packages/connector/src/node.js"]
