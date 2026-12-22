@@ -47,6 +47,10 @@ try {
   await shot(client, "client-assessment-submitted");
   console.log("frame says:", (await f.locator("main").innerText()).replace(/\s+/g, " "));
   console.log("client says:", (await client.locator("[role=status]").last().innerText()).replace(/\s+/g, " "));
+  await client.getByRole("link", { name: /Back to course/ }).click();
+  await client.waitForTimeout(5000);
+  await shot(client, "client-course-after-assessment");
+  console.log("course view:", (await client.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 300));
   const storage = await client.evaluate(() => ({ cookies: document.cookie }));
   console.log("client cookies:", JSON.stringify(storage.cookies));
 } catch (e) { console.log("ERR", e.message.split("\n")[0]); for (const p of ctx.pages()) await shot(p, "error"); }
