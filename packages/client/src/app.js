@@ -8,8 +8,7 @@ import {
   codeWords, deriveProfile, fromB64u, normalizeCode, openRecord, parseBlocklist, parseWordList, phrase, sealRecord,
   signCanonical, toB64u, verifyRecord, open as openSealed, fromUtf8, checkPlaintext, deriveAssessmentKeys,
 } from '@pacport/core';
-import { openRegistry } from '@pacport/registry';
-import { CONFIG } from './config.js';
+import { registry as vendorRegistry } from './registry.js';
 import adjectives from '../../../spec/wordlists/v1/adjectives.txt';
 import nouns1 from '../../../spec/wordlists/v1/nouns1.txt';
 import nouns2 from '../../../spec/wordlists/v1/nouns2.txt';
@@ -155,14 +154,6 @@ async function syncProgress(course) {
   course = { ...course, completed: [...completed].sort((a, b) => a - b), checks, assessments };
   await courses.put(course);
   return course;
-}
-
-/** The steward-signed registry, as mirrored by the operator; used only to check vendor signatures. */
-let registryCache;
-async function vendorRegistry() {
-  if (!CONFIG.stewardKey) return null;
-  registryCache ??= api.registry().then((doc) => openRegistry(doc, fromB64u(CONFIG.stewardKey))).catch(() => { registryCache = undefined; return null; });
-  return registryCache;
 }
 
 function assessmentList(course) {

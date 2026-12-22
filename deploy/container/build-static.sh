@@ -32,7 +32,8 @@ mv $L /out/registry/registry.json
 node $R log /out/registry/registry.json --steward-key /out/keys/steward.json --origin "$REGISTRY_ORIGIN" --out /out/registry/log
 echo "$STEWARD_KEY" > /out/registry/steward-public.txt
 chmod a+r /out/keys/vendor.json
-STEWARD_KEY="$STEWARD_KEY" PUBLISHER_KEYS=$(node -p "JSON.parse(require('fs').readFileSync('/out/keys/publisher.json','utf8')).public") \
+# No publisher keys are built in: the client takes them from the registry log, through the operator's mirror.
+STEWARD_KEY="$STEWARD_KEY" REGISTRY_ORIGIN="$REGISTRY_ORIGIN" \
 OPERATOR_KEY_FILE=/operator-data/operator-key.json OUT_DIR=/out/client SOURCE_DATE_EPOCH=0 \
   node packages/client/scripts/build.js
 chmod -R a+rX /out/client /out/bundles /out/registry

@@ -18,6 +18,7 @@ export const api = {
   submitCheck: (id, body) => post(`/checks/${encodeURIComponent(id)}/submit`, body),
   authorize: (body) => post('/authorizations', body),
   registry: () => call('/registry/vendors'),
+  registryFile: (path) => call(`/registry/log/${path}`).then((b) => new Uint8Array(b)),
   deleteProfile: (lookupId, signature) => call(`/profiles/${lookupId}`, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ signature }) }),
   bookFile: (book, edition, path) => call(`/books/${book}/${edition}/${path}`).then((b) => new Uint8Array(b)),
   /** The whole 3-hex-character bucket, so the operator cannot tell which profile in it is asking. */

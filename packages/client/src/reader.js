@@ -3,9 +3,9 @@
  * HTML is shown in a sandboxed frame with scripts disabled, so book content can never run code in
  * the client's origin.
  */
-import { checkFileHash, fromB64u, fromUtf8, verifyBundleManifest } from '@pacport/core';
+import { checkFileHash, fromUtf8, verifyBundleManifest } from '@pacport/core';
 import { api } from './api.js';
-import { CONFIG } from './config.js';
+import { publisherKeys } from './registry.js';
 
 const manifests = new Map();
 
@@ -14,7 +14,7 @@ export async function loadManifest(book, edition) {
   if (!manifests.has(key)) {
     manifests.set(key, (async () => {
       const [bytes, sigBytes] = await Promise.all([api.bookFile(book, edition, 'manifest.json'), api.bookFile(book, edition, 'manifest.sig')]);
-      const m = await verifyBundleManifest(bytes, JSON.parse(fromUtf8(sigBytes)), CONFIG.publisherKeys.map(fromB64u));
+      const m = await verifyBundleManifest(bytes, JSON.parse(fromUtf8(sigBytes)), await publisherKeys());
       if (m.book_id !== book || m.edition !== edition) throw new Error('hash_mismatch');
       return m;
     })());
