@@ -11,7 +11,7 @@ export function serve(handler, port, host = '0.0.0.0') {
       const url = `${proto}://${req.headers['x-forwarded-host'] ?? req.headers.host}${req.url}`;
       const request = new Request(url, {
         method: req.method,
-        headers: Object.entries(req.headers).filter(([, v]) => typeof v === 'string'),
+        headers: /** @type {[string, string][]} */ (Object.entries(req.headers).filter(([, v]) => typeof v === 'string')),
         body: ['GET', 'HEAD'].includes(req.method) ? undefined : body,
       });
       Object.defineProperty(request, 'clientAddress', { value: req.socket.remoteAddress });

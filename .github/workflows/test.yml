@@ -12,6 +12,14 @@ jobs:
           node-version: 24
       - run: npm ci --ignore-scripts
       - run: npm test
+      - run: npm run check:types
+      - name: Client builds reproducibly
+        env: { OPERATOR_API: 'https://operator.example.org', SOURCE_COMMIT: '${{ github.sha }}', SOURCE_DATE_EPOCH: '0' }
+        run: |
+          OUT_DIR=/tmp/c1 node packages/client/scripts/build.js
+          OUT_DIR=/tmp/c2 node packages/client/scripts/build.js
+          cmp /tmp/c1/.well-known/pac/client-release.json /tmp/c2/.well-known/pac/client-release.json
+          diff -r /tmp/c1 /tmp/c2
       - name: Vectors are up to date
         run: |
           npm run vectors

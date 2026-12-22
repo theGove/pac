@@ -29,7 +29,7 @@ write('normalization.json', {
   })),
 });
 // sanity: our implementation agrees
-for (const v of (await import(new URL('normalization.json', OUT), { with: { type: 'json' } })).default.invalid) {
+for (const v of (await import(new URL('normalization.json', OUT).href, { with: { type: 'json' } })).default.invalid) {
   try { c.normalizeCode(v.input); throw new Error('accepted invalid ' + JSON.stringify(v.input)); } catch (e) { if (e.code !== 'invalid_code') throw e; }
 }
 

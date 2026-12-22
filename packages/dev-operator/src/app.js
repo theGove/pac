@@ -36,6 +36,7 @@ export async function createOperator(o) {
   const nowSec = () => Math.floor((o.now?.() ?? Date.now()) / 1000);
   const assessments = o.assessments ?? [];
 
+  /** @type {Record<string, any>} node:sqlite statements; rows are plain objects */
   const q = {
     profile: db.prepare('SELECT * FROM profiles WHERE lookup_id = ?'),
     insertProfile: db.prepare('INSERT INTO profiles (lookup_id, sign_pub, enc_pub, created, last_active) VALUES (?, ?, ?, ?, ?)'),

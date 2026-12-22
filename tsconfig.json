@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": ["node"],
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "include": ["packages/client/src/globals.d.ts", "packages/*/src/**/*.js", "packages/*/bin/**/*.js", "packages/*/scripts/**/*.js"],
+  "exclude": ["packages/client/dist", "packages/dev-vendor/static"]
+}

@@ -14,6 +14,6 @@ export function h(tag, attrs = {}, ...children) {
 export function mount(...nodes) {
   const root = document.getElementById('app');
   root.replaceChildren(...nodes);
-  const focus = root.querySelector('h1, h2');
+  const focus = /** @type {HTMLElement | null} */ (root.querySelector('h1, h2'));
   if (focus) { focus.setAttribute('tabindex', '-1'); focus.focus(); }
 }

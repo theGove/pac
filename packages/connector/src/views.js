@@ -18,6 +18,7 @@ ${scripts.map((s) => `<script src="/static/${s}" defer></script>`).join('')}</he
 export const errorPage = (message, status = 400) => page('Something went wrong', `<h1>Something went wrong</h1><p>${esc(message)}</p>`, { status });
 
 /** The interstitial: code words, then Continue opens course mode in a new tab with the code in the fragment. */
+/** @param {{ words: string, origin: string, path: string, fragment: string, title?: string, attribution?: string }} o */
 export function interstitial({ words, origin, path, fragment, title, attribution }) {
   return page('Open your course', `
 <h1>${esc(title ?? 'Your course reading')}</h1>

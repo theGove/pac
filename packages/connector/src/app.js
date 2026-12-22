@@ -92,7 +92,7 @@ export function createConnector(o) {
   async function studentLaunch(l, p) {
     const operatorId = operatorFor();
     const entry = await operators.entry(operatorId);
-    const client = await operators.clientStatus(operatorId).catch(() => ({ ok: false }));
+    const client = await operators.clientStatus(operatorId).catch(() => ({ ok: false, sha256: null }));
     if (!client.ok) {
       audit('system', 'client_pin_mismatch', { operator: operatorId, sha256: client.sha256 ?? null });
       return errorPage('Course mode is unavailable right now because its software did not match the version your school approved. Please tell your instructor.', 503);
@@ -209,7 +209,8 @@ ${cat.assessments.map((a) => `<label><input type="${type}" name="item" value="${
   async function adminOverview() {
     const ops = [];
     for (const op of config.operators) {
-      let st, entry;
+      /** @type {any} */ let st;
+      let entry;
       try { entry = await operators.entry(op.id); st = await operators.clientStatus(op.id); } catch (e) { st = { error: e.message }; }
       ops.push(`<tr><td>${esc(op.id)}</td><td>${esc(entry?.course_mode_origin ?? '')}</td><td>${st.error ? `<span class="bad">${esc(st.error)}</span>`
         : st.ok ? `<span class="ok">ok</span>${st.pinned ? ' (pinned)' : ' <span class="bad">(not pinned)</span>'}` : '<span class="bad">does not match pin</span>'}<br><code>${esc(st.sha256 ?? '')}</code></td></tr>`);
@@ -257,7 +258,7 @@ ${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(
         if (path === '/') return new Response('PAC university connector (PacPort)\n', { headers: { 'content-type': 'text/plain', ...SECURITY_HEADERS } });
         if (path.startsWith('/static/')) {
           const f = o.staticFiles[path.slice(8)];
-          return f ? new Response(f.body, { headers: { 'content-type': f.type, ...SECURITY_HEADERS, 'cache-control': 'public, max-age=300' } }) : new Response('not found', { status: 404 });
+          return f ? new Response(/** @type {any} */ (f.body), { headers: { 'content-type': f.type, ...SECURITY_HEADERS, 'cache-control': 'public, max-age=300' } }) : new Response('not found', { status: 404 });
         }
         if (path === '/lti/jwks') return Response.json({ keys: [o.toolKey.publicJwk] });
         if (path === '/lti/config.json') return Response.json(canvasConfig(publicUrl, o.toolKey.publicJwk));

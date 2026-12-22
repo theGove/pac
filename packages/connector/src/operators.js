@@ -27,7 +27,7 @@ export function createOperators({ db, egress, configured, now = () => new Date()
     },
     async entry(id, maxAgeMs = 3600_000) {
       const row = get.get(id);
-      if (row && now() - new Date(row.fetched) < maxAgeMs) {
+      if (row && now().getTime() - new Date(row.fetched).getTime() < maxAgeMs) {
         const e = JSON.parse(row.entry);
         for (const u of [e.feed_endpoint, e.catalog_url, e.client_manifest_url]) if (u) egress.allow(hostOf(u));
         return e;
@@ -44,7 +44,7 @@ export function createOperators({ db, egress, configured, now = () => new Date()
       if (!e.client_manifest_url) return { ok: !cfg.pinned_client_sha256, sha256: null, pinned: cfg.pinned_client_sha256 ?? null };
       const row = get.get(id);
       let hash = row?.client_manifest_sha256;
-      const stale = !hash || !row.client_checked || now() - new Date(row.client_checked) > 15 * 60_000;
+      const stale = !hash || !row.client_checked || now().getTime() - new Date(row.client_checked).getTime() > 15 * 60_000;
       // A cached hash that disagrees with the pin is re-checked before refusing, so a new release
       // that was just pinned works at once.
       if (stale || (cfg.pinned_client_sha256 && hash !== cfg.pinned_client_sha256)) {

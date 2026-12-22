@@ -96,6 +96,5 @@ Each of these needs a decision in the specification before v1; until then this i
 - The registry as a C2SP `tlog-tiles` log with checkpoints and consistency proofs (the signed list stands in);
   publisher keys from the registry in the client (still a build-time list); operator entries from the registry in
   the connector (still each operator's `operator.json`, though record signatures are checked against the registry).
-- Option C (item API over OHTTP), reproducible build checks in CI, phase 2 blind tokens, the
+- Option C (item API over OHTTP), independent verification of reproducible builds (CI checks only that two builds match), phase 2 blind tokens, the
   student hub extension.
-- `tsc --checkJs` type checking in CI.

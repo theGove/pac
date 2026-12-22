@@ -25,6 +25,7 @@ export function checkPlaintext(p) {
  * @param {object} plaintext a v1 record
  * @param {Uint8Array} encPub recipient X25519 public key
  * @param {Uint8Array} signSecret Ed25519 seed
+ * @param {{ ephSecret?: Uint8Array }} [opts] a fixed ephemeral key, for test vectors only
  * @returns {{ ciphertext: string, signature: string }}
  */
 export function sealRecord(plaintext, encPub, signSecret, { ephSecret } = {}) {

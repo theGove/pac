@@ -68,5 +68,5 @@ export function randomBytes(n) {
 
 /** SHA-256 through WebCrypto. @param {Uint8Array} data @returns {Promise<Uint8Array>} */
 export async function sha256(data) {
-  return new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', /** @type {Uint8Array<ArrayBuffer>} */ (data)));
 }

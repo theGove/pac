@@ -18,7 +18,7 @@ export function createRegistry({ db, egress, config, now = () => new Date() }) {
   async function load(maxAgeMs = 3600_000) {
     const row = get.get();
     if (!view && row) view = await openRegistry(JSON.parse(row.doc), stewardKey).catch(() => null);
-    if (view && row && now() - new Date(row.fetched) < maxAgeMs) return view;
+    if (view && row && now().getTime() - new Date(row.fetched).getTime() < maxAgeMs) return view;
     try {
       const r = await egress(config.url, { headers: { accept: 'application/json' } });
       if (!r.ok) throw new Error(`registry_unavailable_${r.status}`);
