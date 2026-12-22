@@ -10,7 +10,7 @@ import { createGrades } from './grades.js';
 import { createLti, isStaff, SCOPES } from './lti.js';
 import { createOperators } from './operators.js';
 import { createRegistry } from './registry.js';
-import { SCHEMA } from './schema.js';
+import { MIGRATIONS, SCHEMA } from './schema.js';
 import { asyncDb } from './db.js';
 import { autoPost, errorPage, esc, interstitial, page, SECURITY_HEADERS } from './views.js';
 
@@ -26,6 +26,12 @@ export async function createConnector(o) {
   const { config } = o;
   const db = asyncDb(o.db);
   await db.exec(SCHEMA);
+  await db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied TEXT NOT NULL)');
+  for (const m of MIGRATIONS) {
+    if (await db.prepare('SELECT id FROM schema_migrations WHERE id = ?').get(m.id)) continue;
+    await db.exec(m.sql);
+    await db.prepare('INSERT INTO schema_migrations (id, applied) VALUES (?, ?)').run(m.id, new Date().toISOString());
+  }
   const publicUrl = config.public_url.replace(/\/$/, '');
   const hosts = new Set();
   for (const p of config.platforms) for (const u of [p.jwks_url, p.token_endpoint]) hosts.add(hostOf(u));
@@ -51,7 +57,27 @@ export async function createConnector(o) {
       try { out[op.id] = await feed.syncOperator(op.id); } catch (e) { out[op.id] = { error: e.message }; }
     }
     out.grades = await grades.postPending().catch((e) => ({ error: e.message }));
+    if (config.retention) out.purged = await purge().catch((e) => ({ error: e.message }));
     await audit(actor, 'sync', out);
+    return out;
+  }
+
+  /**
+   * Retention, on the university's schedule ("retention" in the configuration, in days; each optional):
+   * results_days (decrypted results), rotated_codes_days (codes retired by rotation, with their results),
+   * audit_days (the audit log). Run after each sync.
+   */
+  async function purge(now = new Date()) {
+    const cut = (days) => new Date(now.getTime() - days * 86400_000).toISOString();
+    const r = config.retention ?? {};
+    const out = {};
+    if (r.results_days) out.results = (await db.prepare('DELETE FROM results WHERE received < ?').run(cut(r.results_days).slice(0, 10))).changes;
+    if (r.rotated_codes_days) {
+      const before = cut(r.rotated_codes_days).slice(0, 10);
+      await db.prepare('DELETE FROM results WHERE enrollment_id IN (SELECT id FROM enrollments WHERE retired_on IS NOT NULL AND retired_on < ?)').run(before);
+      out.rotated_codes = (await db.prepare('DELETE FROM enrollments WHERE retired_on IS NOT NULL AND retired_on < ?').run(before)).changes;
+    }
+    if (r.audit_days) out.audit = (await db.prepare('DELETE FROM audit_log WHERE at < ?').run(cut(r.audit_days))).changes;
     return out;
   }
 
@@ -111,8 +137,34 @@ export async function createConnector(o) {
     return interstitial({ words: phrase(cw.words), origin, path: `/book/${p.book}`, fragment: frag.toString(), title: p.title });
   }
 
+  // ---- edition check: on first use of a reading placement in a course (for example after a course
+  // copy), offer the newest edition of the book if the placement pins an older one.
+  const newerEdition = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0;
+  async function editionCheck(l, p, sid) {
+    if (p.kind !== 'reading' || p.edition_checked) return null;
+    const cat = await operators.catalog(operatorFor()).catch(() => null);
+    const editions = (cat?.books ?? []).filter((b) => b.book_id === p.book);
+    const newest = editions.reduce((best, b) => (!best || newerEdition(b.edition, best.edition) ? b : best), null);
+    const pending = (await db.prepare(`SELECT * FROM placements WHERE platform_id = ? AND context_id = ? AND kind = 'reading' AND edition_checked = 0`)
+      .all(l.platform.id, l.contextId)).filter((x) => newest && x.book === p.book && newerEdition(newest.edition, x.edition));
+    if (!pending.length) {
+      await db.prepare('UPDATE placements SET edition_checked = 1 WHERE id = ?').run(p.id);
+      return null;
+    }
+    const has = (x) => x.chapter == null || newest.chapters.some((c) => c.chapter === x.chapter);
+    return page('Choose an edition', `<h1>A newer edition is available</h1>
+<p>${esc(newest.title ?? p.book)} edition ${esc(newest.edition)} is available. These readings in this course use an older edition:</p>
+<table><tr><th>Reading</th><th>Now</th><th>If you move</th></tr>
+${pending.map((x) => `<tr><td>${esc(x.title ?? x.book)}${x.chapter ? `, chapter ${esc(x.chapter)}` : ''}</td><td>${esc(x.edition)}</td><td>${has(x) ? esc(newest.edition) : `stays on ${esc(x.edition)} (no chapter ${esc(x.chapter)} in the new edition)`}</td></tr>`).join('')}</table>
+<form method="post" action="/staff/edition"><input type="hidden" name="session" value="${sid}"><input type="hidden" name="book" value="${esc(p.book)}"><input type="hidden" name="edition" value="${esc(newest.edition)}">
+<button class="primary" name="choice" value="move">Move to edition ${esc(newest.edition)}</button> <button name="choice" value="keep">Keep the current edition</button></form>
+<p class="muted">Students' codes and earlier results are not affected. You are asked once per course.</p>`);
+  }
+
   async function staffView(l, p) {
     const sid = await newSession('staff', { platformId: l.platform.id, contextId: l.contextId, subject: l.subject });
+    const prompt = await editionCheck(l, p, sid);
+    if (prompt) return prompt;
     const enrolled = (await db.prepare('SELECT COUNT(*) n FROM enrollments WHERE platform_id = ? AND context_id = ? AND retired_on IS NULL').get(l.platform.id, l.contextId)).n;
     const all = (await db.prepare(`SELECT r.type, r.payload FROM results r JOIN enrollments e ON e.id = r.enrollment_id WHERE e.platform_id = ? AND e.context_id = ?`).all(l.platform.id, l.contextId))
       .map((r) => JSON.parse(r.payload));
@@ -252,6 +304,7 @@ ${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(
   // ---- router
   return {
     syncAll,
+    purge,
     egress,
     async handle(req) {
       const url = new URL(req.url);
@@ -285,6 +338,26 @@ ${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(
           return isStaff(l.roles) ? await staffView(l, p) : await studentLaunch(l, p);
         }
         if (path === '/lti/deeplink/submit' && req.method === 'POST') return await deepLinkSubmit(req);
+        if (path === '/staff/edition' && req.method === 'POST') {
+          const f = await form(req);
+          const s = await session(f.session, 'staff');
+          if (!s) return errorPage('This page has expired. Please open the reading again from your course.', 401);
+          const rows = (await db.prepare(`SELECT * FROM placements WHERE platform_id = ? AND context_id = ? AND kind = 'reading' AND book = ? AND edition_checked = 0`)
+            .all(s.platform_id, s.context_id, f.book ?? '')).filter((x) => f.edition && newerEdition(f.edition, x.edition));
+          const cat = f.choice === 'move' ? await operators.catalog(operatorFor()) : null;
+          const target = cat?.books.find((b) => b.book_id === f.book && b.edition === f.edition);
+          if (f.choice === 'move' && !target) return errorPage('That edition is no longer offered.', 409);
+          let moved = 0;
+          for (const x of rows) {
+            if (target && (x.chapter == null || target.chapters.some((c) => c.chapter === x.chapter))) {
+              await db.prepare('UPDATE placements SET edition = ? WHERE id = ?').run(target.edition, x.id);
+              moved++;
+            }
+          }
+          await db.prepare(`UPDATE placements SET edition_checked = 1 WHERE platform_id = ? AND context_id = ? AND kind = 'reading' AND book = ?`).run(s.platform_id, s.context_id, f.book ?? '');
+          await audit(`staff:${s.platform_id}:${s.subject}`, 'edition_choice', { context: s.context_id, book: f.book, choice: f.choice, edition: f.edition, moved });
+          return page('Edition saved', `<h1>${f.choice === 'move' ? `Moved ${moved} reading${moved === 1 ? '' : 's'} to edition ${esc(f.edition)}` : 'Kept the current edition'}</h1><p class="muted">Open the item again from your course to continue.</p>`);
+        }
         if (path === '/staff/sync' && req.method === 'POST') {
           const f = await form(req);
           const s = await session(f.session, 'staff');

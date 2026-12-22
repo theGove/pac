@@ -56,3 +56,11 @@ CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, platform_id TEXT, context_id TEXT, subject TEXT, created INTEGER NOT NULL
 );
 `;
+
+/**
+ * Changes to tables that already exist, applied once each, in order, and recorded in schema_migrations.
+ * Never edit or remove one that has shipped; add another.
+ */
+export const MIGRATIONS = [
+  { id: '2026-12-22-placement-edition-checked', sql: 'ALTER TABLE placements ADD COLUMN edition_checked INTEGER NOT NULL DEFAULT 0' },
+];

@@ -25,7 +25,7 @@ export const PREFIX_LENGTH = 3;
  *   courseModeOrigin: string, clientManifestUrl?: string, authSecret: Uint8Array, bundlesDir: string,
  *   checks: Record<string, any>, today?: () => string,
  *   assessments?: { vendor_id: string, assessment_id: string, title: string }[],
- *   registry?: () => Promise<any>, registryDoc?: () => any, now?: () => number }} o
+ *   registry?: () => Promise<any>, registryDoc?: () => any, now?: () => number, profileExpiryDays?: number }} o
  */
 export async function createOperator(o) {
   const { db } = o;
@@ -52,6 +52,7 @@ export async function createOperator(o) {
     handle: db.prepare('SELECT * FROM handles WHERE handle = ?'),
     retireHandle: db.prepare('DELETE FROM handles WHERE handle = ?'),
     purgeHandles: db.prepare('DELETE FROM handles WHERE exp <= ?'),
+    expired: db.prepare('SELECT lookup_id FROM profiles WHERE last_active < ?'),
     delHandles: db.prepare('DELETE FROM handles WHERE lookup_id = ?'),
     count: db.prepare(`INSERT INTO authorization_counts (vendor_id, month, n) VALUES (?, ?, 1)
       ON CONFLICT(vendor_id, month) DO UPDATE SET n = n + 1`),
@@ -138,7 +139,17 @@ export async function createOperator(o) {
     return s;
   }
 
-  return async function handle(request) {
+  /** Profiles expire a published number of days after their last activity, with all their records. */
+  const expiryDays = o.profileExpiryDays ?? 180;
+  function expireProfiles() {
+    const before = new Date(Date.parse(today()) - expiryDays * 86400_000).toISOString().slice(0, 10);
+    const gone = q.expired.all(before);
+    for (const { lookup_id } of gone) { q.delRecords.run(lookup_id); q.delHandles.run(lookup_id); q.del.run(lookup_id); }
+    if (gone.length) snapshots.clear();
+    return gone.length;
+  }
+
+  const handle = async function handle(request) {
     const url = new URL(request.url);
     const path = url.pathname;
     const m = (re) => path.match(re);
@@ -150,7 +161,7 @@ export async function createOperator(o) {
         return json({
           operator_id: o.operatorId, name: o.name ?? o.operatorId, course_mode_origin: o.courseModeOrigin,
           feed_endpoint: o.publicUrl, catalog_url: `${o.publicUrl}/catalog.json`, client_manifest_url: o.clientManifestUrl,
-          auth_key: { key_id: authKeyId, public_key: toB64u(authPub) },
+          auth_key: { key_id: authKeyId, public_key: toB64u(authPub) }, profile_expiry_days: expiryDays,
         }, 200, publicHeaders);
       if (path === '/catalog.json') return json(await catalogWithAssessments(), 200, publicHeaders);
       if (path === '/registry/vendors') {
@@ -298,6 +309,7 @@ export async function createOperator(o) {
       return err(e.status ? e.message : 'internal', e.status ?? 500);
     }
   };
+  return Object.assign(handle, { expireProfiles });
 }
 
 /** Per-address limits kept in memory only; addresses are never written anywhere. */

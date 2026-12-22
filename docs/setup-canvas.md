@@ -45,7 +45,10 @@ Restart the connector.
 In a course, **Modules → + (Add Item) → External Tool → PAC Course Readings**. The picker lists the operator's
 catalog; choose a chapter and keep **Graded** ticked to get a gradebook column. Publish the module.
 
-Students open the item, see their three code words, and continue to course mode in a new tab. Scores reach the
+Students open the item, see their three code words, and continue to course mode in a new tab.
+
+When an instructor first opens a reading in a new or copied course and the operator offers a newer edition of the
+book, the connector asks once whether to move the course's readings of that book to it, and shows which would change. Scores reach the
 gradebook after the next feed sync (`feed_interval_minutes`, or **Sync results now** on the instructor view).
 
 ## 5. Vendor assessments
@@ -63,3 +66,10 @@ makes a test steward key and list in `out/registry/`; a real deployment pins the
 Place an assessment the same way as a reading: the picker lists the operator's vendor assessments under
 **Assessments**. Students take it in course mode, where the vendor's page runs in a sandboxed frame; the vendor never
 learns who they are. The vendor-signed score reaches the gradebook after the next feed sync.
+
+## 6. Retention
+
+The connector holds education records: the code-to-student mapping, decrypted results and an audit log. Set
+`"retention"` in `connector.json` to your records schedule, in days (`results_days`, `rotated_codes_days`,
+`audit_days`). The connector deletes older entries after each sync. Without it, nothing is deleted. Pull final data
+before the operator's `profile_expiry_days` (in its `operator.json`) runs out.

@@ -85,11 +85,20 @@ Each of these needs a decision in the specification before v1; until then this i
 22. **Failed feed records are retried.** A record that fails verification holds the prefix's `since` date back, so it
     is fetched again on the next sync (and logged again).
 23. **Paying vendors.** The operator keeps only monthly counts of authorizations per vendor.
+24. **Edition prompt.** The first time an instructor opens a reading placement in a course (a new course, or one
+    copied from an earlier term), and the operator's catalog has a newer edition of that book, the connector lists
+    every reading of that book in the course that would change and asks once: move or keep. Editions compare
+    numerically (`1.10` is newer than `1.9`). A chapter missing from the new edition stays on its old edition.
+25. **Retention in the connector.** `"retention": { results_days, rotated_codes_days, audit_days }` in the
+    configuration; after each sync the connector deletes decrypted results, codes retired by rotation (with their
+    results), and audit entries older than that. Nothing is deleted unless configured.
+26. **Profile expiry in the dev operator.** 180 days after last activity by default (`PROFILE_EXPIRY_DAYS`),
+    published as `profile_expiry_days` in `operator.json`.
 
 ## Not done yet
 
 - A deployed Workers connector, and Queues for large feeds (the Cron Trigger runs one sync at a time).
-- Edition prompt on course copy, retention schedule and purge, Postgres for large deployments.
+- Postgres for large deployments.
 - The blocklist, and freezing word lists v1 and the schemas.
 - Conformance checks for connectors, clients and vendors (only operators so far).
 - The registry as a C2SP `tlog-tiles` log with checkpoints and consistency proofs (the signed list stands in);

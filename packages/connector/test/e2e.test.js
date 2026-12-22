@@ -186,6 +186,29 @@ describe('connector end to end', () => {
     expect(r.status).toBe(401);
   });
 
+  it('offers a newer edition once on first use in a copied course', async () => {
+    await buildBundle(bookSrc, join(bundles, 'pond-life', '1.1'), { publisherId: 'test', bookId: 'pond-life', edition: '1.1', published: '2026-12-23' });
+    const staff = (rl) => launch({ sub: 'teacher-1', [MT]: 'LtiResourceLinkRequest', 'https://purl.imsglobal.org/spec/lti/claim/roles': INSTRUCTOR,
+      'https://purl.imsglobal.org/spec/lti/claim/context': { id: 'course-C' }, 'https://purl.imsglobal.org/spec/lti/claim/resource_link': { id: rl, title: 'Pond ch 1' },
+      'https://purl.imsglobal.org/spec/lti/claim/custom': contentItem.custom });
+    const html = await (await staff('rl-c')).text();
+    expect(html).toContain('A newer edition is available');
+    expect(html).toMatch(/<td>1\.0<\/td><td>1\.1<\/td>/);
+    const sid = html.match(/name="session" value="([^"]+)"/)[1];
+    const r = await conn.handle(new Request(`${CONN}/staff/edition`, { method: 'POST', body: new URLSearchParams({ session: sid, book: 'pond-life', edition: '1.1', choice: 'move' }) }));
+    expect(await r.text()).toContain('Moved 1 reading to edition 1.1');
+    expect(await (await staff('rl-c')).text()).not.toContain('A newer edition is available'); // asked once
+    const st = await launch({ sub: 'student-1', [MT]: 'LtiResourceLinkRequest', 'https://purl.imsglobal.org/spec/lti/claim/roles': LEARNER,
+      'https://purl.imsglobal.org/spec/lti/claim/context': { id: 'course-C' }, 'https://purl.imsglobal.org/spec/lti/claim/resource_link': { id: 'rl-c' },
+      'https://purl.imsglobal.org/spec/lti/claim/custom': contentItem.custom });
+    expect(new URLSearchParams((await st.text()).match(/data-fragment="([^"]+)"/)[1].replace(/&amp;/g, '&')).get('e')).toBe('1.1');
+    // the original course was never asked and keeps 1.0
+    const orig = await launch({ sub: 'student-1', [MT]: 'LtiResourceLinkRequest', 'https://purl.imsglobal.org/spec/lti/claim/roles': LEARNER,
+      'https://purl.imsglobal.org/spec/lti/claim/context': { id: 'course-A' }, 'https://purl.imsglobal.org/spec/lti/claim/resource_link': { id: 'rl-1' },
+      'https://purl.imsglobal.org/spec/lti/claim/custom': contentItem.custom });
+    expect(new URLSearchParams((await orig.text()).match(/data-fragment="([^"]+)"/)[1].replace(/&amp;/g, '&')).get('e')).toBe('1.0');
+  });
+
   it('refuses to launch when the client release does not match the pin', async () => {
     const other = await globalThis.__makeConn('0'.repeat(64));
     const r = await launch({ sub: 'student-2', [MT]: 'LtiResourceLinkRequest', 'https://purl.imsglobal.org/spec/lti/claim/roles': LEARNER,

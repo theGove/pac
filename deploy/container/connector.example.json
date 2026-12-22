@@ -16,5 +16,6 @@
   ],
   "registry": { "url": "https://pac-operator.example.org/registry/vendors", "steward_key": "<steward public key, base64url>" },
   "default_operator": "dev-operator",
+  "retention": { "results_days": 1095, "rotated_codes_days": 1095, "audit_days": 1095 },
   "feed_interval_minutes": 1440
 }
