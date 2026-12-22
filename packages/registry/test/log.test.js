@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as core from '@pacport/core';
 import { countersign, makeEntry } from '../src/index.js';
-import { buildLog, leafHash, noteKeyHash, openLog, tileIndexPath, treeHash, verifyNote } from '../src/log.js';
+import { buildLog, cosignCheckpoint, leafHash, noteKeyHash, openLog, tileIndexPath, treeHash, verifyCosignatures, verifyNote, witnessCheckpoint } from '../src/log.js';
 
 const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 const unhex = (h) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
@@ -46,6 +46,36 @@ describe('registry log', async () => {
     expect(checkpoint.size).toBe(3);
     await expect(openLog({ fetchFile: reader(files), origin, stewardPub: core.newSigningKey().pub })).rejects.toThrow(/bad_signature/);
     await expect(openLog({ fetchFile: reader(files), origin: 'other.test', stewardPub: steward.pub })).rejects.toThrow();
+  });
+  it('needs a quorum of witness cosignatures when witnesses are configured', async () => {
+    const files = buildLog(first, { origin, stewardSecret: steward.secret });
+    const w1 = { name: 'witness.one.test', ...core.newSigningKey() }, w2 = { name: 'witness.two.test', ...core.newSigningKey() };
+    const witnesses = [{ name: w1.name, pub: w1.pub }, { name: w2.name, pub: w2.pub }];
+    await expect(openLog({ fetchFile: reader(files), origin, stewardPub: steward.pub, witnesses })).rejects.toThrow(/cosigned by 0/);
+
+    // The witness reads the whole log and cosigns; the steward's signature still verifies.
+    const { note, state } = await witnessCheckpoint({ fetchFile: reader(files), origin, stewardPub: steward.pub, witness: { name: w1.name, secret: w1.secret, time: 1766400000 } });
+    expect(state.size).toBe(3);
+    files.set('checkpoint', note);
+    const ok = await openLog({ fetchFile: reader(files), origin, stewardPub: steward.pub, witnesses });
+    expect(ok.cosigned).toEqual([{ name: w1.name, time: 1766400000 }]);
+    await expect(openLog({ fetchFile: reader(files), origin, stewardPub: steward.pub, witnesses, quorum: 2 })).rejects.toThrow(/cosigned by 1 of the 2/);
+    files.set('checkpoint', cosignCheckpoint(note, { name: w2.name, secret: w2.secret }));
+    expect((await openLog({ fetchFile: reader(files), origin, stewardPub: steward.pub, witnesses, quorum: 2 })).cosigned.length).toBe(2);
+
+    // Cosigning again replaces the witness's line; a key under the witness's name that is not its key does not count.
+    expect(cosignCheckpoint(files.get('checkpoint'), { name: w1.name, secret: w1.secret }).split('\u2014').length).toBe(4);
+    const impostor = cosignCheckpoint(buildLog(first, { origin, stewardSecret: steward.secret }).get('checkpoint'), { name: w1.name, secret: core.newSigningKey().secret });
+    expect(verifyCosignatures(impostor, witnesses)).toEqual([]);
+
+    // A cosignature does not carry over to a different checkpoint.
+    const grown = buildLog([...first, await mk('v4')], { origin, stewardSecret: steward.secret });
+    const moved = grown.get('checkpoint').replace(/\n\n.*$/s, '') + '\n\n' + note.split('\n\n')[1];
+    expect(verifyCosignatures(moved, witnesses)).toEqual([]);
+
+    // A witness refuses a log that does not extend the one it last cosigned.
+    const forked = buildLog([await mk('x1'), await mk('x2'), await mk('x3'), await mk('x4')], { origin, stewardSecret: steward.secret });
+    await expect(witnessCheckpoint({ fetchFile: reader(forked), origin, stewardPub: steward.pub, witness: w1, previous: state })).rejects.toThrow(/not an extension/);
   });
   it('rejects entries that do not match the checkpoint', async () => {
     const files = buildLog(first, { origin, stewardSecret: steward.secret });

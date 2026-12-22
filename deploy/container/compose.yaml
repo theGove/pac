@@ -47,6 +47,7 @@ services:
       REGISTRY_LOG_URL: ${OPERATOR_URL}/registry/log
       REGISTRY_ORIGIN: ${REGISTRY_ORIGIN:-pacport-test-registry}
       STEWARD_KEY_FILE: /registry/steward-public.txt
+      REGISTRY_WITNESSES_FILE: /registry/witnesses.txt
       PORT: "8789"
     volumes:
       - ./out/keys/vendor.json:/keys/vendor.json:ro

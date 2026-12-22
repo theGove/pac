@@ -16,7 +16,8 @@ for, the choices behind it, how it fits the other projects, and what is still op
 ## Where it runs
 
 Nothing is in production. A test deployment runs next to a development Canvas LMS: the connector, a development
-operator, a sample assessment vendor and the course-mode client, in Docker behind Caddy, with a test registry list, as in
+operator, a sample assessment vendor and the course-mode client, in Docker behind Caddy, with a test registry (a tlog-tiles log cosigned by a test witness, and the same entries as a
+signed list), as in
 [deploy/container](https://github.com/theGove/pac/tree/main/deploy/container). How to connect a Canvas is in
 [setup-canvas.md](setup-canvas.md).
 
@@ -84,6 +85,7 @@ operator, a sample assessment vendor and the course-mode client, in Docker behin
 | 2026-11-30 | Specification drafted |
 | 2026-12-22 | Milestone 1 (core, vectors, cross-check) and milestone 2 (Canvas connector, client, `pacport-csv`) built and tested end to end against a real Canvas |
 | 2026-12-22 | Milestone 3, first part: registry (as a signed list), vendor SDK, sample vendor, assessments through option A; a vendor quiz graded in Canvas end to end |
+| 2026-12-22 | Most of milestone 4: the registry log on tiles with witness cosignatures; publisher, vendor and operator keys from it; JSON Schemas; conformance suite v1 for operators, vendors, client releases and connectors; a Workers adapter for the connector; the edition prompt and retention |
 
 What is built, and what is not yet, is in [implementation-notes.md](implementation-notes.md).
 

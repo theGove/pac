@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 // Environment: PORT, VENDOR_ID, VENDOR_KEY_FILE ({ secret } base64url; made if missing), STEWARD_KEY
 // (base64url) or STEWARD_KEY_FILE, ASSESSMENTS_FILE, and the registry: REGISTRY_LOG_URL with REGISTRY_ORIGIN
-// (the tlog-tiles log, or a mirror of it), or REGISTRY_URL (the signed list).
+// (the tlog-tiles log, or a mirror of it), or REGISTRY_URL (the signed list). With the log, REGISTRY_WITNESSES
+// (name=base64url,...) or REGISTRY_WITNESSES_FILE, and REGISTRY_WITNESS_QUORUM (default 1), require cosignatures.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fromB64u, keyId, newSigningKey, toB64u } from '@pacport/core';
 import { openRegistry } from '@pacport/registry';
-import { openLog } from '@pacport/registry/log';
+import { openLog, parseWitnesses } from '@pacport/registry/log';
 import { createVendor } from '@pacport/vendor-sdk';
 import { serve } from '../../dev-operator/src/http.js';
 import { createVendorApp } from './app.js';
 
 const env = process.env;
 if (!env.STEWARD_KEY && env.STEWARD_KEY_FILE && existsSync(env.STEWARD_KEY_FILE)) env.STEWARD_KEY = readFileSync(env.STEWARD_KEY_FILE, 'utf8').trim();
+if (!env.REGISTRY_WITNESSES && env.REGISTRY_WITNESSES_FILE && existsSync(env.REGISTRY_WITNESSES_FILE)) env.REGISTRY_WITNESSES = readFileSync(env.REGISTRY_WITNESSES_FILE, 'utf8').trim();
 const keyFile = env.VENDOR_KEY_FILE ?? './vendor-key.json';
 if (!existsSync(keyFile)) {
   const k = newSigningKey();
@@ -31,7 +33,8 @@ async function registry() {
         if (!r.ok) throw new Error(`registry ${r.status}`);
         return new Uint8Array(await r.arrayBuffer());
       };
-      const out = await openLog({ fetchFile, origin: env.REGISTRY_ORIGIN, stewardPub: fromB64u(env.STEWARD_KEY), previous: checkpoint });
+      const out = await openLog({ fetchFile, origin: env.REGISTRY_ORIGIN, stewardPub: fromB64u(env.STEWARD_KEY), previous: checkpoint,
+        witnesses: parseWitnesses(env.REGISTRY_WITNESSES), quorum: env.REGISTRY_WITNESS_QUORUM ? Number(env.REGISTRY_WITNESS_QUORUM) : undefined });
       ({ view: current, checkpoint } = out);
     } else {
       const r = await fetch(env.REGISTRY_URL, { headers: { accept: 'application/json' } });

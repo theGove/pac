@@ -8,6 +8,11 @@
  * bundle, recomputes the Merkle root, checks it matches, and checks the new tree extends the last one
  * the verifier accepted (same leaves, same root at the old size). A small registry is read whole, so
  * no inclusion or consistency proofs are needed.
+ *
+ * Witnesses (C2SP tlog-cosignature): a witness checks that each checkpoint extends the last one it
+ * saw and adds a cosignature line. A verifier configured with witnesses accepts a checkpoint only
+ * when enough of them cosigned it, so the steward cannot show different logs to different readers.
+ * witnessCheckpoint() is the witness's side, for a witness that reads the whole log too.
  */
 import { sha256 as nobleSha256 } from '@noble/hashes/sha2.js';
 import { ed25519 } from '@noble/curves/ed25519.js';
@@ -94,6 +99,84 @@ export function verifyCheckpoint(note, origin, stewardPub) {
   return { origin, size, root };
 }
 
+/** tlog-cosignature key ID for an Ed25519 witness key: the first 4 bytes of SHA-256(name || "\n" || 0x04 || key). */
+export const cosignatureKeyHash = (name, pub) => H(utf8(`${name}\n`), new Uint8Array([4]), pub).slice(0, 4);
+
+/** Witness verifier key string: <name>+<hex key hash>+<base64(0x04 || key)>. */
+export const witnessVerifierKey = (name, pub) => `${name}+${[...cosignatureKeyHash(name, pub)].map((b) => b.toString(16).padStart(2, '0')).join('')}+${b64(new Uint8Array([4, ...pub]))}`;
+
+const noteParts = (note) => {
+  const split = note.lastIndexOf('\n\n');
+  if (split < 0 || !note.endsWith('\n')) throw new PacError('invalid_note', 'not a signed note');
+  return { text: note.slice(0, split + 1), sigs: note.slice(split + 2).split('\n').filter(Boolean) };
+};
+const u64 = (n) => { const b = new Uint8Array(8); new DataView(b.buffer).setBigUint64(0, BigInt(n)); return b; };
+
+/**
+ * Adds a witness cosignature (cosignature/v1) to a checkpoint note. Replaces an earlier one by the same witness.
+ * @param {string} note @param {{ name: string, secret: Uint8Array, time?: number }} w time in seconds since the epoch
+ */
+export function cosignCheckpoint(note, w) {
+  const { text, sigs } = noteParts(note);
+  const pub = ed25519.getPublicKey(w.secret);
+  const time = w.time ?? Math.floor(Date.now() / 1000);
+  const sig = ed25519.sign(utf8(`cosignature/v1\ntime ${time}\n${text}`), w.secret);
+  const line = `\u2014 ${w.name} ${b64(new Uint8Array([...cosignatureKeyHash(w.name, pub), ...u64(time), ...sig]))}`;
+  const kh = b64(cosignatureKeyHash(w.name, pub));
+  const others = sigs.filter((l) => { const m = l.match(/^\u2014 (\S+) (\S+)$/); return !(m && m[1] === w.name && b64(unb64(m[2]).slice(0, 4)) === kh); });
+  return `${text}\n${[...others, line].join('\n')}\n`;
+}
+
+/**
+ * Names of the given witnesses that validly cosigned this note.
+ * @param {string} note @param {{ name: string, pub: Uint8Array }[]} witnesses
+ * @returns {{ name: string, time: number }[]}
+ */
+export function verifyCosignatures(note, witnesses) {
+  const { text, sigs } = noteParts(note);
+  const out = [];
+  for (const w of witnesses) {
+    const want = cosignatureKeyHash(w.name, w.pub);
+    for (const l of sigs) {
+      const m = l.match(/^\u2014 (\S+) ([A-Za-z0-9+/=]+)$/);
+      if (!m || m[1] !== w.name) continue;
+      const s = unb64(m[2]);
+      if (s.length !== 76 || !s.slice(0, 4).every((b, i) => b === want[i])) continue;
+      const time = Number(new DataView(s.buffer, s.byteOffset + 4, 8).getBigUint64(0));
+      let ok = false;
+      try { ok = ed25519.verify(s.slice(12), utf8(`cosignature/v1\ntime ${time}\n${text}`), w.pub); } catch { ok = false; }
+      if (ok) { out.push({ name: w.name, time }); break; }
+    }
+  }
+  return out;
+}
+
+/**
+ * Parses witnesses written as "name=base64url-key,name=base64url-key" (environment variables, build settings).
+ * @param {string} [s] @returns {{ name: string, pub: Uint8Array }[]}
+ */
+export function parseWitnesses(s) {
+  return (s ?? '').split(',').map((w) => w.trim()).filter(Boolean).map((w) => {
+    const i = w.lastIndexOf('=');
+    const pub = Uint8Array.from(atob(w.slice(i + 1).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    if (i < 1 || pub.length !== 32) throw new PacError('invalid_witness', w);
+    return { name: w.slice(0, i), pub };
+  });
+}
+
+/**
+ * A witness's check: reads the whole log, checks it extends the checkpoint this witness last
+ * cosigned, and returns the note with its cosignature added and the new state to keep.
+ * @param {{ fetchFile: (path: string) => Promise<Uint8Array|string>, origin: string, stewardPub: Uint8Array,
+ *   witness: { name: string, secret: Uint8Array, time?: number }, previous?: { size: number, root: string } }} o
+ */
+export async function witnessCheckpoint(o) {
+  const raw = await o.fetchFile('checkpoint');
+  const note = typeof raw === 'string' ? raw : fromUtf8(raw);
+  const { checkpoint } = await openLog({ fetchFile: o.fetchFile, origin: o.origin, stewardPub: o.stewardPub, previous: o.previous });
+  return { note: cosignCheckpoint(note, o.witness), state: checkpoint };
+}
+
 /**
  * Lays out the whole log for the given countersigned entries (all of them, oldest first).
  * @returns {Map<string, Uint8Array|string>} served path -> contents
@@ -133,11 +216,17 @@ export function buildLog(entries, { origin, stewardSecret }) {
 /**
  * Reads and verifies the log, then returns the same view as openRegistry, plus the checkpoint to keep.
  * @param {{ fetchFile: (path: string) => Promise<Uint8Array|string>, origin: string, stewardPub: Uint8Array,
- *   previous?: { size: number, root: string } }} o previous: the last checkpoint accepted (root base64)
+ *   previous?: { size: number, root: string }, witnesses?: { name: string, pub: Uint8Array }[], quorum?: number }} o
+ *   previous: the last checkpoint accepted (root base64). witnesses and quorum: accept the checkpoint
+ *   only when at least quorum of these witnesses cosigned it (quorum defaults to 1 when witnesses are given).
  */
 export async function openLog(o) {
-  const cpText = await o.fetchFile('checkpoint');
-  const cp = verifyCheckpoint(typeof cpText === 'string' ? cpText : fromUtf8(cpText), o.origin, o.stewardPub);
+  const cpRaw = await o.fetchFile('checkpoint');
+  const cpText = typeof cpRaw === 'string' ? cpRaw : fromUtf8(cpRaw);
+  const cp = verifyCheckpoint(cpText, o.origin, o.stewardPub);
+  const quorum = o.quorum ?? (o.witnesses?.length ? 1 : 0);
+  const cosigned = o.witnesses?.length ? verifyCosignatures(cpText, o.witnesses) : [];
+  if (cosigned.length < quorum) throw new PacError('invalid_checkpoint', `cosigned by ${cosigned.length} of the ${quorum} witnesses required`);
   if (o.previous && cp.size < o.previous.size) throw new PacError('invalid_checkpoint', 'the log shrank');
   const leaves = [];
   for (let n = 0; n * TILE_WIDTH < cp.size; n++) {
@@ -158,5 +247,5 @@ export async function openLog(o) {
     throw new PacError('invalid_log', 'not an extension of the last checkpoint accepted');
   const signed = leaves.map((l) => JSON.parse(fromUtf8(l)));
   const view = await openEntries(signed, o.stewardPub, `log:${cp.size}`);
-  return { view, checkpoint: { size: cp.size, root: b64(cp.root) } };
+  return { view, checkpoint: { size: cp.size, root: b64(cp.root) }, cosigned };
 }

@@ -37,7 +37,8 @@ export function createRegistry({ db, egress, config, now = () => new Date() }) {
         return new Uint8Array(await r.arrayBuffer());
       };
       const previous = row?.checkpoint ? JSON.parse(row.checkpoint) : undefined;
-      const { view: fresh, checkpoint } = await openLog({ fetchFile, origin: config.origin, stewardPub: stewardKey, previous });
+      const { view: fresh, checkpoint } = await openLog({ fetchFile, origin: config.origin, stewardPub: stewardKey, previous,
+        witnesses: (config.witnesses ?? []).map((w) => ({ name: w.name, pub: fromB64u(w.key) })), quorum: config.witness_quorum });
       const entries = fresh.signedEntries;
       await put.run(JSON.stringify(entries), fresh.issued, now().toISOString(), JSON.stringify(checkpoint));
       return fresh;

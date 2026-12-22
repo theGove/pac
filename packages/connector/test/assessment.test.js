@@ -9,7 +9,7 @@ import { SignJWT, exportJWK, generateKeyPair, decodeJwt } from 'jose';
 import * as core from '@pacport/core';
 import { loadWordLists } from '@pacport/core/wordlists';
 import { countersign, makeEntry, openRegistry, signList } from '@pacport/registry';
-import { buildLog } from '@pacport/registry/log';
+import { buildLog, cosignCheckpoint } from '@pacport/registry/log';
 import { createVendor } from '@pacport/vendor-sdk';
 import { createConnector } from '../src/app.js';
 import { importCodeKey } from '../src/codes.js';
@@ -30,7 +30,7 @@ const vendorAssessments = JSON.parse(readFileSync(new URL('../../dev-vendor/data
 const st = (f) => ({ body: readFileSync(new URL(`../../dev-vendor/static/${f}`, import.meta.url), 'utf8'), type: 'text/plain' });
 
 let lmsKeys, conn, operator, vendorApp, scores = [], outbound = [];
-const steward = core.newSigningKey(), opKey = core.newSigningKey(), vendorKey = core.newSigningKey();
+const steward = core.newSigningKey(), opKey = core.newSigningKey(), vendorKey = core.newSigningKey(), witness = core.newSigningKey();
 let registryDoc, registryView, registryLogDir;
 
 const route = async (req) => {
@@ -68,6 +68,7 @@ beforeAll(async () => {
   ], steward.secret, today);
   registryView = await openRegistry(registryDoc, steward.pub);
   const logFiles = buildLog(registryDoc.list.entries, { origin: 'registry.test', stewardSecret: steward.secret });
+  logFiles.set('checkpoint', cosignCheckpoint(/** @type {string} */ (logFiles.get('checkpoint')), { name: 'witness.test', secret: witness.secret }));
   registryLogDir = mkdtempSync(join(tmpdir(), 'pac-log-'));
   for (const [path, body] of logFiles) { mkdirSync(dirname(join(registryLogDir, path)), { recursive: true }); writeFileSync(join(registryLogDir, path), body); }
   operator = await createOperator({ db: openStore(':memory:'), operatorId: 'dev-operator', publicUrl: OPS, courseModeOrigin: CLIENT,
@@ -82,7 +83,7 @@ beforeAll(async () => {
       public_url: CONN,
       platforms: [{ id: 'lms', issuer: ISS, client_id: CLIENT_ID, deployment_ids: [DEPLOY], auth_endpoint: `${LMS}/authorize`, token_endpoint: `${LMS}/token`, jwks_url: `${LMS}/jwks` }],
       operators: [{ id: 'dev-operator', registry_url: `${OPS}/operator.json` }],
-      registry: { log_url: `${OPS}/registry/log`, origin: 'registry.test', steward_key: core.toB64u(steward.pub) },
+      registry: { log_url: `${OPS}/registry/log`, origin: 'registry.test', steward_key: core.toB64u(steward.pub), witnesses: [{ name: 'witness.test', key: core.toB64u(witness.pub) }] },
     },
     db: fakeD1(), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))),
     toolKey: { privateJwk: { ...(await exportJWK(privateKey)), kid: 't1', alg: 'RS256' }, publicJwk: { ...(await exportJWK(publicKey)), kid: 't1', alg: 'RS256' } },

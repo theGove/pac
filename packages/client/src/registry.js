@@ -6,7 +6,7 @@
  */
 import { fromB64u } from '@pacport/core';
 import { openRegistry } from '@pacport/registry';
-import { openLog } from '@pacport/registry/log';
+import { openLog, parseWitnesses } from '@pacport/registry/log';
 import { api } from './api.js';
 import { CONFIG } from './config.js';
 
@@ -25,7 +25,8 @@ async function load() {
   if (!CONFIG.registryOrigin) return openRegistry(await api.registry(), stewardPub);
   let previous;
   try { previous = JSON.parse(localStorage.getItem(CHECKPOINT) ?? 'null') ?? undefined; } catch { previous = undefined; }
-  const { view, checkpoint } = await openLog({ fetchFile: api.registryFile, origin: CONFIG.registryOrigin, stewardPub, previous });
+  const { view, checkpoint } = await openLog({ fetchFile: api.registryFile, origin: CONFIG.registryOrigin, stewardPub, previous,
+    witnesses: parseWitnesses(CONFIG.witnesses), quorum: CONFIG.witnessQuorum || undefined });
   try { localStorage.setItem(CHECKPOINT, JSON.stringify(checkpoint)); } catch { /* storage full or blocked: keep going */ }
   return view;
 }

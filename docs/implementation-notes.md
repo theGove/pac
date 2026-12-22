@@ -12,7 +12,7 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | Word lists v1 | Draft: three disjoint lists of 1,024 words; the blocklist is empty so far |
 | `@pacport/connector` | LTI 1.3 launch and Deep Linking (readings and vendor assessments), codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, operator entries and vendor results checked against the registry, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Adapters for a Node container (SQLite) and Cloudflare Workers (D1, Cron Trigger); the Workers one is tested with `wrangler dev` and a D1-shaped test database, not yet deployed |
 | `@pacport/client` | Publisher and vendor keys from the registry log (through the operator's mirror, checked against the steward key built into the release, last checkpoint kept on the device). First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks, vendor assessments in a sandboxed frame (option A), progress and scores rebuilt from the feed, release manifest |
-| `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; key validity by date; the registry as a C2SP `tlog-tiles` log with a signed-note checkpoint (checked against the RFC 6962 reference roots and the C2SP signed-note example), and as a signed list; `pacport-registry` CLI |
+| `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; key validity by date; the registry as a C2SP `tlog-tiles` log with a signed-note checkpoint and witness cosignatures (checked against the RFC 6962 reference roots and the C2SP signed-note example), and as a signed list; `pacport-registry` CLI |
 | `@pacport/vendor-sdk` | Verifies operator authorizations against the registry (kid, aud, expiry, replay), seals and signs results, returns them to the issuing operator |
 | JSON Schemas v1 | Draft, in `spec/schemas/v1`: record plaintexts, feed records, authorization claims, result returns, registry entries and list, snapshot index, client release and bundle manifests |
 | `@pacport/conformance` | Draft suite v1: schema validation, 28 black-box checks of an operator API (`pacport-conformance operator <url>`) and 19 of an option A vendor, driven through a cooperating operator (`pacport-conformance vendor <operator-url>`: frame-ancestors, CORS for the opaque origin, forged, altered and replayed authorizations, no answer key in items, the returned result sealed, signed by a registered key and anonymous), and 16 of an operator's client release (`pacport-conformance client <operator-url>`: signed canonical manifest naming its source commit, served files matching it, CSP limiting scripts to the origin, connections to the operator API and frames to registered vendors, no referrer, nothing from other hosts). and 17 outside checks of a university connector (`pacport-conformance connector <url>`: public tool key only, anonymous Canvas configuration, unregistered platforms and forged or unsigned launches refused, staff and admin guards, security headers, no cross-origin reads). Run in CI against the dev operator, sample vendor, a fresh client build and a fresh connector, and passing against the test deployment |
@@ -80,8 +80,8 @@ Each of these needs a decision in the specification before v1; until then this i
     each assessment of that vendor placed in the student's course; only the right key opens it.
 20. **Reading the registry log.** Leaves are the canonical JSON of `{ entry, subject_sig, steward_sig }`. The
     checkpoint's key name is the log's origin line. The registry is small, so verifiers download every entry bundle,
-    recompute the root, and check that it extends the last checkpoint they accepted, instead of fetching proofs. No
-    witnesses yet. The steward can also sign the same entries as one list,
+    recompute the root, and check that it extends the last checkpoint they accepted, instead of fetching proofs. Witness
+    cosignatures are choice 27. The steward can also sign the same entries as one list,
     `{ list: { format: "pac-registry-list/1", issued, entries }, key_id, signature }`; verifiers refuse a list older
     than the last one they accepted. The operator mirrors the log at `GET /registry/log/…` and the list at
     `GET /registry/vendors`.
@@ -100,6 +100,14 @@ Each of these needs a decision in the specification before v1; until then this i
     results), and audit entries older than that. Nothing is deleted unless configured.
 26. **Profile expiry in the dev operator.** 180 days after last activity by default (`PROFILE_EXPIRY_DAYS`),
     published as `profile_expiry_days` in `operator.json`.
+27. **Witnesses.** Cosignatures follow C2SP tlog-cosignature (`cosignature/v1`: key ID from SHA-256(name, newline,
+    0x04, key); signature over `cosignature/v1\ntime <t>\n` and the checkpoint body; the line holds key ID,
+    8-byte time and signature). They have not yet been checked against another implementation's vectors. A
+    verifier (connector `registry.witnesses` and `witness_quorum`; client `WITNESSES` and `WITNESS_QUORUM` at
+    build time; sample vendor `REGISTRY_WITNESSES`) refuses a checkpoint without the quorum, which is 1 when any
+    witness is configured. `pacport-registry witness` is a witness that reads the whole log and checks it extends
+    the checkpoint it last cosigned, instead of serving the C2SP witness API with consistency proofs. The test
+    deployment runs one, under the steward's control, so it shows the format but not independence.
 
 ## Not done yet
 
@@ -107,6 +115,6 @@ Each of these needs a decision in the specification before v1; until then this i
 - Postgres for large deployments.
 - The blocklist, and freezing word lists v1 and the schemas.
 - Inside checks for connectors (egress, retention, code storage) need an operator's cooperation or an audit; the suite checks only what is reachable from outside.
-- Witness cosignatures on registry checkpoints, and proofs for verifiers that do not read the whole log.
+- Independent witnesses, the C2SP witness API (add-checkpoint with consistency proofs), and proofs for verifiers that do not read the whole log.
 - Option C (item API over OHTTP), independent verification of reproducible builds (CI checks only that two builds match), phase 2 blind tokens, the
   student hub extension.

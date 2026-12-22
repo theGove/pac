@@ -7,20 +7,24 @@
 //   verify <registry.json> --steward-public <base64url>
 //   log <registry.json> --steward-key <file> --origin <name> --out <dir>
 //       lays out the list's entries as a tlog-tiles log; refuses if it would not extend the log already in <dir>
-//   verify-log <dir> --steward-public <base64url> --origin <name>
+//   verify-log <dir> --steward-public <base64url> --origin <name> [--witness <name>=<base64url> ...] [--quorum <n>]
+//   witness <dir> --steward-public <base64url> --origin <name> --witness-key <file> --witness-name <name> --state <file>
+//       reads the whole log, checks it extends the checkpoint in <state>, adds this witness's cosignature
+//       to <dir>/checkpoint and updates <state>. (A real witness runs elsewhere, under someone else's control.)
 // Keys belong in a key management service; key files are for development only.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fromB64u, newSigningKey, toB64u, keyId, publicKeyFor } from '@pacport/core';
 import { countersign, makeEntry, openRegistry, signList } from '../src/index.js';
-import { buildLog, openLog } from '../src/log.js';
+import { buildLog, openLog, witnessCheckpoint, witnessVerifierKey } from '../src/log.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const { values: o, positionals: p } = parseArgs({ args: rest, allowPositionals: true, options: {
   'key-file': { type: 'string' }, 'valid-from': { type: 'string' }, field: { type: 'string', multiple: true },
   'steward-key': { type: 'string' }, list: { type: 'string' }, issued: { type: 'string' }, from: { type: 'string' },
   reason: { type: 'string' }, 'steward-public': { type: 'string' }, origin: { type: 'string' }, out: { type: 'string' },
+  witness: { type: 'string', multiple: true }, quorum: { type: 'string' }, 'witness-key': { type: 'string' }, 'witness-name': { type: 'string' }, state: { type: 'string' },
 } });
 const die = (m) => { console.error(m); process.exit(1); };
 const readKey = (f) => fromB64u(JSON.parse(readFileSync(f, 'utf8')).secret);
@@ -74,8 +78,18 @@ try {
     writeFileSync(join(o.out, 'checkpoint'), files.get('checkpoint')); // last, so readers never see a checkpoint ahead of its tiles
     console.log(`log ${o.origin}: ${fresh.checkpoint.size} entries${previous ? ` (was ${previous.size})` : ''}`);
   } else if (cmd === 'verify-log') {
-    const { view, checkpoint } = await openLog({ fetchFile: async (path) => readFileSync(join(p[0], path)), origin: o.origin, stewardPub: fromB64u(o['steward-public']) });
-    console.log(`ok: ${checkpoint.size} entries, root ${checkpoint.root}${view.rejected.length ? `, ${view.rejected.length} rejected` : ''}`);
+    const witnesses = (o.witness ?? []).map((w) => ({ name: w.slice(0, w.lastIndexOf('=')), pub: fromB64u(w.slice(w.lastIndexOf('=') + 1)) }));
+    const { view, checkpoint, cosigned } = await openLog({ fetchFile: async (path) => readFileSync(join(p[0], path)), origin: o.origin, stewardPub: fromB64u(o['steward-public']),
+      witnesses, quorum: o.quorum ? Number(o.quorum) : undefined });
+    console.log(`ok: ${checkpoint.size} entries, root ${checkpoint.root}${cosigned.length ? `, cosigned by ${cosigned.map((c) => c.name).join(', ')}` : ''}${view.rejected.length ? `, ${view.rejected.length} rejected` : ''}`);
     if (view.rejected.length) process.exit(1);
-  } else die('commands: keygen, entry, countersign, revoke, verify, log, verify-log');
+  } else if (cmd === 'witness') {
+    const secret = readKey(o['witness-key']);
+    const previous = o.state && existsSync(o.state) ? JSON.parse(readFileSync(o.state, 'utf8')) : undefined;
+    const { note, state } = await witnessCheckpoint({ fetchFile: async (path) => readFileSync(join(p[0], path)), origin: o.origin,
+      stewardPub: fromB64u(o['steward-public']), witness: { name: o['witness-name'], secret }, previous });
+    writeFileSync(join(p[0], 'checkpoint'), note);
+    if (o.state) writeFileSync(o.state, JSON.stringify(state) + '\n');
+    console.log(`cosigned ${o.origin} at ${state.size} entries as ${witnessVerifierKey(o['witness-name'], publicKeyFor(secret))}`);
+  } else die('commands: keygen, entry, countersign, revoke, verify, log, verify-log, witness');
 } catch (e) { die(e.message); }

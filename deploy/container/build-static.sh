@@ -31,9 +31,18 @@ mv $L /out/registry/registry.json
 # The same entries as a tlog-tiles log; this refuses to write a log that does not extend the old one.
 node $R log /out/registry/registry.json --steward-key /out/keys/steward.json --origin "$REGISTRY_ORIGIN" --out /out/registry/log
 echo "$STEWARD_KEY" > /out/registry/steward-public.txt
+# A test witness cosigns the checkpoint after checking the log extends the one it cosigned last. A real
+# witness is run by someone other than the steward; this one only exercises the format and the checks.
+[ -f /out/keys/witness.json ] || node $R keygen /out/keys/witness.json >/dev/null
+WITNESS_NAME=witness.pacport-test
+node $R witness /out/registry/log --steward-public="$STEWARD_KEY" --origin "$REGISTRY_ORIGIN" \
+  --witness-key /out/keys/witness.json --witness-name $WITNESS_NAME --state /out/keys/witness-state.json
+WITNESSES="$WITNESS_NAME=$(node -p "JSON.parse(require('fs').readFileSync('/out/keys/witness.json','utf8')).public")"
+echo "$WITNESSES" > /out/registry/witnesses.txt
+node $R verify-log /out/registry/log --steward-public="$STEWARD_KEY" --origin "$REGISTRY_ORIGIN" --witness="$WITNESSES"
 chmod a+r /out/keys/vendor.json
 # No publisher keys are built in: the client takes them from the registry log, through the operator's mirror.
-STEWARD_KEY="$STEWARD_KEY" REGISTRY_ORIGIN="$REGISTRY_ORIGIN" \
+STEWARD_KEY="$STEWARD_KEY" REGISTRY_ORIGIN="$REGISTRY_ORIGIN" WITNESSES="$WITNESSES" \
 OPERATOR_KEY_FILE=/operator-data/operator-key.json OUT_DIR=/out/client SOURCE_DATE_EPOCH=0 \
   node packages/client/scripts/build.js
 chmod -R a+rX /out/client /out/bundles /out/registry

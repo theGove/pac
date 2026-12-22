@@ -22,7 +22,7 @@ published; do not deploy any of this with real students.
 | [packages/connector](packages/connector) | `@pacport/connector`: the university's LTI 1.3 tool, plus `pacport-csv` | Apache-2.0 |
 | [packages/client](packages/client) | `@pacport/client`: the course-mode web app (no login, no framework) | Apache-2.0 |
 | [packages/publisher](packages/publisher) | `@pacport/publisher`: build, sign and verify release bundles | Apache-2.0 |
-| [packages/registry](packages/registry) | `@pacport/registry`: registry entries and the steward-signed list, plus `pacport-registry` | Apache-2.0 |
+| [packages/registry](packages/registry) | `@pacport/registry`: registry entries, the steward-signed list and the tlog-tiles log with witness cosignatures, plus `pacport-registry` | Apache-2.0 |
 | [packages/vendor-sdk](packages/vendor-sdk) | `@pacport/vendor-sdk`: for assessment vendors (authorizations, sealed results) | Apache-2.0 |
 | [packages/conformance](packages/conformance) | `@pacport/conformance`: conformance suite v1 (draft): schema checks, `pacport-conformance operator <url>` `pacport-conformance vendor <operator-url>` `pacport-conformance client <operator-url>` and `pacport-conformance connector <url>` | Apache-2.0 |
 | [packages/dev-operator](packages/dev-operator) | A minimal operator for development and tests. Not a production operator | Apache-2.0 |
