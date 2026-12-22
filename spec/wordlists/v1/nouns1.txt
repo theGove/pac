@@ -562,6 +562,7 @@ marmalade
 marmoset
 marmot
 marsupial
+marten
 martin
 marzipan
 mastiff
@@ -743,7 +744,6 @@ puffball
 puffer
 puffin
 pug
-puma
 pumpkin
 pup
 puppy
