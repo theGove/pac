@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Environment: PORT, DATA_DIR, PUBLIC_URL, COURSE_MODE_ORIGIN, OPERATOR_ID, CLIENT_MANIFEST_URL, BUNDLES_DIR, CHECKS_FILE,
 // and for vendor assessments: REGISTRY_FILE (the steward's signed list), STEWARD_KEY (its public key, base64url) or STEWARD_KEY_FILE,
-// ASSESSMENTS_FILE (the vendor assessments this operator offers); PROFILE_EXPIRY_DAYS (default 180).
+// ASSESSMENTS_FILE (the vendor assessments this operator offers); PROFILE_EXPIRY_DAYS (default 180);
+// REGISTRY_LOG_DIR (a mirror of the steward's tlog-tiles log, served at /registry/log/).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fromB64u, newSigningKey, toB64u } from '@pacport/core';
@@ -50,6 +51,7 @@ const handler = await createOperator({
   registry,
   registryDoc: () => reg.view && reg.doc,
   profileExpiryDays: env.PROFILE_EXPIRY_DAYS ? Number(env.PROFILE_EXPIRY_DAYS) : undefined,
+  registryLogDir: env.REGISTRY_LOG_DIR,
 });
 console.log(`expired profiles: ${handler.expireProfiles()}`);
 setInterval(() => handler.expireProfiles(), 6 * 3600_000).unref();

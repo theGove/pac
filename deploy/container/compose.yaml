@@ -29,6 +29,7 @@ services:
       BUNDLES_DIR: /bundles
       REGISTRY_FILE: /registry/registry.json
       STEWARD_KEY_FILE: /registry/steward-public.txt
+      REGISTRY_LOG_DIR: /registry/log
       PORT: "8788"
     volumes:
       - operator-data:/data
@@ -43,7 +44,8 @@ services:
     environment:
       VENDOR_ID: pacport-sample-vendor
       VENDOR_KEY_FILE: /keys/vendor.json
-      REGISTRY_URL: ${OPERATOR_URL}/registry/vendors
+      REGISTRY_LOG_URL: ${OPERATOR_URL}/registry/log
+      REGISTRY_ORIGIN: ${REGISTRY_ORIGIN:-pacport-test-registry}
       STEWARD_KEY_FILE: /registry/steward-public.txt
       PORT: "8789"
     volumes:
@@ -61,6 +63,7 @@ services:
       OPERATOR_URL: ${OPERATOR_URL}
       CLIENT_URL: ${CLIENT_URL}
       VENDOR_URL: ${VENDOR_URL:?set VENDOR_URL}
+      REGISTRY_ORIGIN: ${REGISTRY_ORIGIN:-pacport-test-registry}
       SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}
     volumes:
       - ./out:/out

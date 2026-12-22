@@ -28,6 +28,8 @@ node $R entry publisher_key --key-file /out/keys/publisher.json --valid-from 202
 for e in op vendor pub; do node $R countersign /tmp/$e.json --steward-key /out/keys/steward.json --list $L >/dev/null; done
 node $R verify $L --steward-public "$STEWARD_KEY"
 mv $L /out/registry/registry.json
+# The same entries as a tlog-tiles log; this refuses to write a log that does not extend the old one.
+node $R log /out/registry/registry.json --steward-key /out/keys/steward.json --origin "$REGISTRY_ORIGIN" --out /out/registry/log
 echo "$STEWARD_KEY" > /out/registry/steward-public.txt
 chmod a+r /out/keys/vendor.json
 STEWARD_KEY="$STEWARD_KEY" PUBLISHER_KEYS=$(node -p "JSON.parse(require('fs').readFileSync('/out/keys/publisher.json','utf8')).public") \

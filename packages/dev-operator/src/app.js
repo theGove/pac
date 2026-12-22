@@ -25,7 +25,8 @@ export const PREFIX_LENGTH = 3;
  *   courseModeOrigin: string, clientManifestUrl?: string, authSecret: Uint8Array, bundlesDir: string,
  *   checks: Record<string, any>, today?: () => string,
  *   assessments?: { vendor_id: string, assessment_id: string, title: string }[],
- *   registry?: () => Promise<any>, registryDoc?: () => any, now?: () => number, profileExpiryDays?: number }} o
+ *   registry?: () => Promise<any>, registryDoc?: () => any, now?: () => number, profileExpiryDays?: number,
+ *   registryLogDir?: string }} o
  */
 export async function createOperator(o) {
   const { db } = o;
@@ -156,6 +157,7 @@ export async function createOperator(o) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors() });
     if (request.method !== 'GET' && !limiter(request.clientAddress)) return err('rate_limited', 429);
     try {
+      let r;
       // ---- registry-style operator entry and catalog
       if (path === '/operator.json')
         return json({
@@ -164,13 +166,19 @@ export async function createOperator(o) {
           auth_key: { key_id: authKeyId, public_key: toB64u(authPub) }, profile_expiry_days: expiryDays,
         }, 200, publicHeaders);
       if (path === '/catalog.json') return json(await catalogWithAssessments(), 200, publicHeaders);
+      if ((r = m(/^\/registry\/log\/(checkpoint|tile\/(?:entries|\d+)\/(?:x\d{3}\/)*\d{3}(?:\.p\/\d+)?)$/)) && o.registryLogDir) {
+        const file = join(o.registryLogDir, r[1]);
+        if (!existsSync(file)) return err('not_found', 404);
+        const immutable = r[1] !== 'checkpoint' && !r[1].includes('.p/');
+        return new Response(readFileSync(file), { headers: { ...publicHeaders, 'content-type': r[1] === 'checkpoint' ? 'text/plain; charset=utf-8' : 'application/octet-stream',
+          'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-store' } });
+      }
       if (path === '/registry/vendors') {
         const doc = o.registryDoc?.();
         return doc ? json(doc, 200, publicHeaders) : err('not_found', 404);
       }
 
       // ---- bundle mirror
-      let r;
       if ((r = m(/^\/books\/([a-z0-9-]+)\/([0-9A-Za-z.-]+)\/(manifest\.json|manifest\.sig|files\/[0-9a-f]{64})$/))) {
         const file = join(o.bundlesDir, r[1], r[2], r[3]);
         if (!existsSync(file)) return err('not_found', 404);

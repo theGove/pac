@@ -63,4 +63,5 @@ CREATE TABLE IF NOT EXISTS sessions (
  */
 export const MIGRATIONS = [
   { id: '2026-12-22-placement-edition-checked', sql: 'ALTER TABLE placements ADD COLUMN edition_checked INTEGER NOT NULL DEFAULT 0' },
+  { id: '2026-12-22-registry-checkpoint', sql: 'ALTER TABLE registry_cache ADD COLUMN checkpoint TEXT' },
 ];

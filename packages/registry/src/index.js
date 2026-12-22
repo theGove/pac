@@ -63,9 +63,18 @@ export async function openRegistry(doc, stewardPub, o = {}) {
   if (doc.key_id !== (await keyId(stewardPub))) throw new PacError('unknown_key', 'steward');
   if (!verifyCanonical(doc.list, doc.signature, stewardPub)) throw new PacError('bad_signature', 'registry list');
   if (o.notBefore && doc.list.issued < o.notBefore) throw new PacError('invalid_registry', 'older than the last list seen');
+  return openEntries(doc.list.entries, stewardPub, doc.list.issued);
+}
+
+/**
+ * Checks each countersigned entry (steward signature, and the subject's own signature except for
+ * revocations) and returns a queryable view. Entries that fail are dropped and listed in `rejected`.
+ */
+export async function openEntries(signedEntries, stewardPub, issued) {
   const entries = [];
+  const verified = [];
   const rejected = [];
-  for (const s of doc.list.entries) {
+  for (const s of signedEntries) {
     try {
       const e = checkEntry(s.entry);
       if (!verifyCanonical(e, s.steward_sig, stewardPub)) throw new Error('steward_sig');
@@ -76,11 +85,12 @@ export async function openRegistry(doc, stewardPub, o = {}) {
         if (!verifyCanonical(e, s.subject_sig, pub)) throw new Error('subject_sig');
       }
       entries.push(e);
+      verified.push(s);
     } catch (err) {
       rejected.push({ id: s?.entry?.id ?? null, reason: err.message });
     }
   }
-  return registryView(entries, doc.list.issued, rejected);
+  return { ...registryView(entries, issued, rejected), signedEntries: verified };
 }
 
 function registryView(entries, issued, rejected) {

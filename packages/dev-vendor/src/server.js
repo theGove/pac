@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Environment: PORT, VENDOR_ID, VENDOR_KEY_FILE ({ secret } base64url; made if missing), REGISTRY_URL
-// (the steward's signed list or an operator's mirror of it), STEWARD_KEY (base64url) or STEWARD_KEY_FILE, ASSESSMENTS_FILE.
+// Environment: PORT, VENDOR_ID, VENDOR_KEY_FILE ({ secret } base64url; made if missing), STEWARD_KEY
+// (base64url) or STEWARD_KEY_FILE, ASSESSMENTS_FILE, and the registry: REGISTRY_LOG_URL with REGISTRY_ORIGIN
+// (the tlog-tiles log, or a mirror of it), or REGISTRY_URL (the signed list).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fromB64u, keyId, newSigningKey, toB64u } from '@pacport/core';
 import { openRegistry } from '@pacport/registry';
+import { openLog } from '@pacport/registry/log';
 import { createVendor } from '@pacport/vendor-sdk';
 import { serve } from '../../dev-operator/src/http.js';
 import { createVendorApp } from './app.js';
@@ -16,16 +18,26 @@ if (!existsSync(keyFile)) {
   writeFileSync(keyFile, JSON.stringify({ secret: toB64u(k.secret), public: toB64u(k.pub) }), { mode: 0o600 });
 }
 const secret = fromB64u(JSON.parse(readFileSync(keyFile, 'utf8')).secret);
-if (!env.REGISTRY_URL || !env.STEWARD_KEY) throw new Error('set REGISTRY_URL and STEWARD_KEY');
+if (!(env.REGISTRY_URL || (env.REGISTRY_LOG_URL && env.REGISTRY_ORIGIN)) || !env.STEWARD_KEY) throw new Error('set REGISTRY_LOG_URL and REGISTRY_ORIGIN (or REGISTRY_URL), and STEWARD_KEY');
 
 // The registry is refetched every 10 minutes; a list that fails to verify, or is older, is not used.
-let current = null, fetched = 0;
+let current = null, fetched = 0, checkpoint;
 async function registry() {
   if (current && Date.now() - fetched < 600_000) return current;
   try {
-    const r = await fetch(env.REGISTRY_URL, { headers: { accept: 'application/json' } });
-    if (!r.ok) throw new Error(`registry ${r.status}`);
-    current = await openRegistry(await r.json(), fromB64u(env.STEWARD_KEY), { notBefore: current?.issued });
+    if (env.REGISTRY_LOG_URL) {
+      const fetchFile = async (path) => {
+        const r = await fetch(`${env.REGISTRY_LOG_URL.replace(/\/$/, '')}/${path}`);
+        if (!r.ok) throw new Error(`registry ${r.status}`);
+        return new Uint8Array(await r.arrayBuffer());
+      };
+      const out = await openLog({ fetchFile, origin: env.REGISTRY_ORIGIN, stewardPub: fromB64u(env.STEWARD_KEY), previous: checkpoint });
+      ({ view: current, checkpoint } = out);
+    } else {
+      const r = await fetch(env.REGISTRY_URL, { headers: { accept: 'application/json' } });
+      if (!r.ok) throw new Error(`registry ${r.status}`);
+      current = await openRegistry(await r.json(), fromB64u(env.STEWARD_KEY), { notBefore: current?.issued });
+    }
     fetched = Date.now();
   } catch (e) {
     console.error('registry refresh failed:', e.code ?? e.message);

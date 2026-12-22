@@ -5,17 +5,22 @@
 //   countersign <signed-entry.json> --steward-key <file> --list <registry.json> [--issued YYYY-MM-DD]
 //   revoke <key-id> --from YYYY-MM-DD --reason <text> --steward-key <file> --list <registry.json>
 //   verify <registry.json> --steward-public <base64url>
+//   log <registry.json> --steward-key <file> --origin <name> --out <dir>
+//       lays out the list's entries as a tlog-tiles log; refuses if it would not extend the log already in <dir>
+//   verify-log <dir> --steward-public <base64url> --origin <name>
 // Keys belong in a key management service; key files are for development only.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fromB64u, newSigningKey, toB64u, keyId, publicKeyFor } from '@pacport/core';
 import { countersign, makeEntry, openRegistry, signList } from '../src/index.js';
+import { buildLog, openLog } from '../src/log.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const { values: o, positionals: p } = parseArgs({ args: rest, allowPositionals: true, options: {
   'key-file': { type: 'string' }, 'valid-from': { type: 'string' }, field: { type: 'string', multiple: true },
   'steward-key': { type: 'string' }, list: { type: 'string' }, issued: { type: 'string' }, from: { type: 'string' },
-  reason: { type: 'string' }, 'steward-public': { type: 'string' },
+  reason: { type: 'string' }, 'steward-public': { type: 'string' }, origin: { type: 'string' }, out: { type: 'string' },
 } });
 const die = (m) => { console.error(m); process.exit(1); };
 const readKey = (f) => fromB64u(JSON.parse(readFileSync(f, 'utf8')).secret);
@@ -52,5 +57,25 @@ try {
     const r = await openRegistry(JSON.parse(readFileSync(p[0], 'utf8')), fromB64u(o['steward-public']));
     console.log(`ok: ${r.entries.length} entries, issued ${r.issued}${r.rejected.length ? `, ${r.rejected.length} rejected` : ''}`);
     if (r.rejected.length) process.exit(1);
-  } else die('commands: keygen, entry, countersign, revoke, verify');
+  } else if (cmd === 'log') {
+    const steward = readKey(o['steward-key']);
+    const stewardPub = publicKeyFor(steward);
+    const files = buildLog(loadList(p[0]), { origin: o.origin, stewardSecret: steward });
+    const reader = (dir) => async (path) => readFileSync(join(dir, path));
+    let previous;
+    if (existsSync(join(o.out, 'checkpoint'))) previous = (await openLog({ fetchFile: reader(o.out), origin: o.origin, stewardPub })).checkpoint;
+    // Check the new log before writing anything: it must verify and extend the old one.
+    const fresh = await openLog({ fetchFile: async (path) => files.get(path), origin: o.origin, stewardPub, previous });
+    for (const [path, body] of files) {
+      if (path === 'checkpoint') continue;
+      mkdirSync(dirname(join(o.out, path)), { recursive: true });
+      writeFileSync(join(o.out, path), body);
+    }
+    writeFileSync(join(o.out, 'checkpoint'), files.get('checkpoint')); // last, so readers never see a checkpoint ahead of its tiles
+    console.log(`log ${o.origin}: ${fresh.checkpoint.size} entries${previous ? ` (was ${previous.size})` : ''}`);
+  } else if (cmd === 'verify-log') {
+    const { view, checkpoint } = await openLog({ fetchFile: async (path) => readFileSync(join(p[0], path)), origin: o.origin, stewardPub: fromB64u(o['steward-public']) });
+    console.log(`ok: ${checkpoint.size} entries, root ${checkpoint.root}${view.rejected.length ? `, ${view.rejected.length} rejected` : ''}`);
+    if (view.rejected.length) process.exit(1);
+  } else die('commands: keygen, entry, countersign, revoke, verify, log, verify-log');
 } catch (e) { die(e.message); }

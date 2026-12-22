@@ -12,7 +12,7 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | Word lists v1 | Draft: three disjoint lists of 1,024 words; the blocklist is empty so far |
 | `@pacport/connector` | LTI 1.3 launch and Deep Linking (readings and vendor assessments), codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, vendor results verified against the registry, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Adapters for a Node container (SQLite) and Cloudflare Workers (D1, Cron Trigger); the Workers one is tested with `wrangler dev` and a D1-shaped test database, not yet deployed |
 | `@pacport/client` | First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks, vendor assessments in a sandboxed frame (option A), progress and scores rebuilt from the feed, release manifest |
-| `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; a steward-signed list in place of the log; key validity by date; `pacport-registry` CLI |
+| `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; key validity by date; the registry as a C2SP `tlog-tiles` log with a signed-note checkpoint (checked against the RFC 6962 reference roots and the C2SP signed-note example), and as a signed list; `pacport-registry` CLI |
 | `@pacport/vendor-sdk` | Verifies operator authorizations against the registry (kid, aud, expiry, replay), seals and signs results, returns them to the issuing operator |
 | JSON Schemas v1 | Draft, in `spec/schemas/v1`: record plaintexts, feed records, authorization claims, result returns, registry entries and list, snapshot index, client release and bundle manifests |
 | `@pacport/conformance` | Draft suite v1: schema validation, and 28 black-box checks of an operator API (`pacport-conformance operator <url>`), run in CI against the dev operator and passing against the test deployment |
@@ -76,9 +76,13 @@ Each of these needs a decision in the specification before v1; until then this i
     `item_results` and `date`.
 19. **Finding the per-assessment key.** A feed record names the vendor but not the assessment. The connector tries
     each assessment of that vendor placed in the student's course; only the right key opens it.
-20. **Registry before the log.** Until the `tlog-tiles` log exists, the steward signs one list
-    `{ list: { format: "pac-registry-list/1", issued, entries }, key_id, signature }`. Verifiers pin the steward key
-    and refuse a list older than the last one they accepted. The operator mirrors it at `GET /registry/vendors`.
+20. **Reading the registry log.** Leaves are the canonical JSON of `{ entry, subject_sig, steward_sig }`. The
+    checkpoint's key name is the log's origin line. The registry is small, so verifiers download every entry bundle,
+    recompute the root, and check that it extends the last checkpoint they accepted, instead of fetching proofs. No
+    witnesses yet. The steward can also sign the same entries as one list,
+    `{ list: { format: "pac-registry-list/1", issued, entries }, key_id, signature }`; verifiers refuse a list older
+    than the last one they accepted. The operator mirrors the log at `GET /registry/log/…` and the list at
+    `GET /registry/vendors`.
     A revocation entry uses `revoked_key_id` (the specification calls it `key_id`, which clashes with the common
     field) and is signed by the steward only. Entries also carry `catalog_url` where needed.
 21. **Grades for assessments.** A graded assessment placement scores the best vendor result as a percentage.
@@ -101,7 +105,7 @@ Each of these needs a decision in the specification before v1; until then this i
 - Postgres for large deployments.
 - The blocklist, and freezing word lists v1 and the schemas.
 - Conformance checks for connectors, clients and vendors (only operators so far).
-- The registry as a C2SP `tlog-tiles` log with checkpoints and consistency proofs (the signed list stands in);
+- Witness cosignatures on registry checkpoints, and proofs for verifiers that do not read the whole log;
   publisher keys from the registry in the client (still a build-time list); operator entries from the registry in
   the connector (still each operator's `operator.json`, though record signatures are checked against the registry).
 - Option C (item API over OHTTP), independent verification of reproducible builds (CI checks only that two builds match), phase 2 blind tokens, the

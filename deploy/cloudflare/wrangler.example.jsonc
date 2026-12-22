@@ -32,7 +32,7 @@
         }
       ],
       "operators": [{ "id": "dev-operator", "registry_url": "https://pac-operator.example.org/operator.json", "pinned_client_sha256": "<sha256>" }],
-      "registry": { "url": "https://pac-operator.example.org/registry/vendors", "steward_key": "<base64url>" },
+      "registry": { "log_url": "https://pac-operator.example.org/registry/log", "origin": "<registry log name>", "steward_key": "<base64url>" },
       "default_operator": "dev-operator"
     }
   }

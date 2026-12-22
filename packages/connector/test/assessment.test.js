@@ -2,11 +2,14 @@
 // endpoints), a steward-signed registry, and the connector on a D1-shaped database. Routed by host
 // through egress control.
 import { describe, expect, it, beforeAll } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { SignJWT, exportJWK, generateKeyPair, decodeJwt } from 'jose';
 import * as core from '@pacport/core';
 import { loadWordLists } from '@pacport/core/wordlists';
 import { countersign, makeEntry, openRegistry, signList } from '@pacport/registry';
+import { buildLog } from '@pacport/registry/log';
 import { createVendor } from '@pacport/vendor-sdk';
 import { createConnector } from '../src/app.js';
 import { importCodeKey } from '../src/codes.js';
@@ -28,7 +31,7 @@ const st = (f) => ({ body: readFileSync(new URL(`../../dev-vendor/static/${f}`, 
 
 let lmsKeys, conn, operator, vendorApp, scores = [], outbound = [];
 const steward = core.newSigningKey(), opKey = core.newSigningKey(), vendorKey = core.newSigningKey();
-let registryDoc, registryView;
+let registryDoc, registryView, registryLogDir;
 
 const route = async (req) => {
   const host = new URL(req.url).host;
@@ -64,10 +67,13 @@ beforeAll(async () => {
     countersign(await makeEntry('vendor_key', vendorKey.secret, { vendor_id: 'sample-vendor', name: 'Sample Vendor', origin: VENDOR }, '2026-01-01'), steward.secret),
   ], steward.secret, today);
   registryView = await openRegistry(registryDoc, steward.pub);
+  const logFiles = buildLog(registryDoc.list.entries, { origin: 'registry.test', stewardSecret: steward.secret });
+  registryLogDir = mkdtempSync(join(tmpdir(), 'pac-log-'));
+  for (const [path, body] of logFiles) { mkdirSync(dirname(join(registryLogDir, path)), { recursive: true }); writeFileSync(join(registryLogDir, path), body); }
   operator = await createOperator({ db: openStore(':memory:'), operatorId: 'dev-operator', publicUrl: OPS, courseModeOrigin: CLIENT,
     authSecret: opKey.secret, bundlesDir: '/nonexistent', checks: {},
     assessments: [{ vendor_id: 'sample-vendor', assessment_id: 'pond-quiz-1', title: 'Pond Life Quiz' }],
-    registry: async () => registryView, registryDoc: () => registryDoc });
+    registry: async () => registryView, registryDoc: () => registryDoc, registryLogDir });
   const vendor = await createVendor({ vendorId: 'sample-vendor', secret: vendorKey.secret, registry: async () => registryView, fetch: baseFetch });
   vendorApp = createVendorApp({ vendor, assessments: vendorAssessments, staticFiles: { 'frame.html': st('frame.html'), 'frame.js': st('frame.js'), 'frame.css': st('frame.css') } });
   const { privateKey, publicKey } = await generateKeyPair('RS256', { modulusLength: 2048, extractable: true });
@@ -76,7 +82,7 @@ beforeAll(async () => {
       public_url: CONN,
       platforms: [{ id: 'lms', issuer: ISS, client_id: CLIENT_ID, deployment_ids: [DEPLOY], auth_endpoint: `${LMS}/authorize`, token_endpoint: `${LMS}/token`, jwks_url: `${LMS}/jwks` }],
       operators: [{ id: 'dev-operator', registry_url: `${OPS}/operator.json` }],
-      registry: { url: `${OPS}/registry/vendors`, steward_key: core.toB64u(steward.pub) },
+      registry: { log_url: `${OPS}/registry/log`, origin: 'registry.test', steward_key: core.toB64u(steward.pub) },
     },
     db: fakeD1(), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))),
     toolKey: { privateJwk: { ...(await exportJWK(privateKey)), kid: 't1', alg: 'RS256' }, publicJwk: { ...(await exportJWK(publicKey)), kid: 't1', alg: 'RS256' } },

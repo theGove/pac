@@ -9,7 +9,7 @@ import { createFeed } from './feed.js';
 import { createGrades } from './grades.js';
 import { createLti, isStaff, SCOPES } from './lti.js';
 import { createOperators } from './operators.js';
-import { createRegistry } from './registry.js';
+import { createRegistry, registryHost } from './registry.js';
 import { MIGRATIONS, SCHEMA } from './schema.js';
 import { asyncDb } from './db.js';
 import { autoPost, errorPage, esc, interstitial, page, SECURITY_HEADERS } from './views.js';
@@ -37,7 +37,7 @@ export async function createConnector(o) {
   for (const p of config.platforms) for (const u of [p.jwks_url, p.token_endpoint]) hosts.add(hostOf(u));
   for (const p of config.platforms) for (const h of p.ags_hosts ?? [hostOf(p.token_endpoint)]) hosts.add(h);
   for (const op of config.operators) hosts.add(hostOf(op.registry_url));
-  if (config.registry?.url) hosts.add(hostOf(config.registry.url));
+  if (registryHost(config.registry)) hosts.add(registryHost(config.registry));
   const egress = createEgress(hosts, o.baseFetch);
   if (config.allow_http_egress) egress.allowHttp = true;
 
