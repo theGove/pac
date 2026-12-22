@@ -1,61 +1,84 @@
-# PacPort: implementation notes
+# PAC and PacPort Design
 
-What exists, how it maps to the PAC Specification, and the choices made where the specification is silent. The
-specification governs: where this code and [spec/spec.md](../spec/spec.md) differ, that is a bug in one of them.
+Dec 22, 2026 · PacPort contributors
 
-## Status
+PAC (Protocol for Accountless Coursework) lets universities assign textbooks, reading analytics and third-party
+assessments while no party outside the university can tell which person did the work. A secret course code, issued by
+the university, stands in for login, keys and identity. PacPort is PAC's open-source reference implementation: the
+code universities, operators, vendors and publishers run so they don't each build the cryptography and LTI plumbing
+themselves.
 
-| Piece | State |
+Code: this repo (GitHub: `theGove/pac`). The specification is
+[spec/spec.md](https://github.com/theGove/pac/blob/main/spec/spec.md); package READMEs and the
+[repository README](https://github.com/theGove/pac/blob/main/README.md) cover use. This doc covers what the project is
+for, the choices behind it, how it fits the other projects, and what is still open. Status as of December 22, 2026.
+
+## Where it runs
+
+Nothing is in production. A test deployment runs next to a development Canvas LMS: the connector, a development
+operator and the course-mode client, in Docker behind Caddy, as in
+[deploy/container](https://github.com/theGove/pac/tree/main/deploy/container). How to connect a Canvas is in
+[setup-canvas.md](setup-canvas.md).
+
+## The pieces
+
+| Package | Who runs it | What it does |
+| --- | --- | --- |
+| `spec/` | Steward | The specification, code-word lists, test vectors, and a Python (PyNaCl) cross-check of every vector |
+| `@pacport/core` | Linked into everything | Codes, key derivation, code words, sealed and signed records, canonical JSON, bundle checks |
+| `@pacport/connector` | Each university | The LTI 1.3 tool: issues codes, launches course mode, reads the results feed, writes grades; also `pacport-csv` |
+| `@pacport/client` | Operators | The course-mode web app: no login, book content checked against signed manifests |
+| `@pacport/publisher` | Publishers | Builds, signs and verifies release bundles |
+| `dev-operator` | Developers | A small operator for tests and the test deployment, not for production |
+
+## How it works
+
+1. An instructor places a reading through LTI Deep Linking. The placement names only book, edition and chapter.
+2. A student opens it in the LMS. The connector finds or issues their code for that course, shows three code words,
+   and opens course mode in a new tab with the code in the URL fragment, which browsers never send to a server.
+3. Course mode derives a lookup ID and keys from the code, registers the profile with the operator (lookup ID and
+   public keys only), and records events and check results sealed to the student's own key.
+4. The operator publishes every record as ciphertext. The connector downloads 3-character prefix buckets, keeps the
+   records it issued, decrypts and verifies them, and posts scores through Assignment and Grade Services.
+
+## Design choices
+
+- **One crypto core, checked against libsodium.** Every component calls `@pacport/core`, built on the noble
+  libraries rather than libsodium's WebAssembly (which Cloudflare Workers can't load and reviewers can't read). A
+  separate Python script reproduces every test vector with PyNaCl, so the JavaScript matches libsodium byte for byte.
+- **One fetch-style handler per server.** The connector and dev operator are plain `Request → Response` functions
+  with a thin Node adapter, so a Workers adapter can be added without touching the logic.
+- **Egress is enforced in code.** All connector traffic goes through an allowlist built from configuration.
+- **The client is plain modules with no framework,** so an auditor reads only it and `@pacport/core`.
+- **One public repository** for the specification and the code, under `theGove` for now. Splitting them, and moving
+  to a steward organization, is still open.
+- Choices made where the specification is silent are listed in [implementation-notes.md](implementation-notes.md).
+
+## How it fits the other projects
+
+- **PAC Specification and PacPort design** (shared docs): the working drafts are
+  [pac-spec.md](https://github.com/technology-learning-company/ed-tech-design/blob/master/pac-spec.md) and
+  [pacport.md](https://github.com/technology-learning-company/ed-tech-design/blob/master/pacport.md). The published
+  specification is the copy in this repo.
+- **PrivaCourse** is to be the first certified operator; it runs PacPort's client and implements the operator side
+  ([its design](https://github.com/technology-learning-company/ed-tech-design/tree/master/projects/privacourse)).
+- **AvailaBooks** publishes the books that operators license as signed release bundles
+  ([integration spec](https://github.com/technology-learning-company/ed-tech-design/blob/master/availabooks-privacourse-integration.md)).
+- **useMyCloud** shares no code with PacPort. A student's hub is one possible store for the optional student hub
+  extension, reached only through the
+  [User-Held Store Specification](https://github.com/technology-learning-company/ed-tech-design/blob/master/user-held-store-spec.md).
+
+## Status and history
+
+| Date | Milestone |
 | --- | --- |
-| `@pacport/core` | Codes, HKDF derivation, code words, libsodium-compatible sealed boxes (noble), signed records, RFC 8785 canonical JSON, bundle manifest checks |
-| Test vectors v1 | Draft: normalization, derivation, canonical JSON, records, vendor results (valid, revoked, tampered), code words with a blocklist retry. All reproduced by `spec/crosscheck/check_vectors.py` with PyNaCl |
-| Word lists v1 | Draft: three disjoint lists of 1,024 words; the blocklist is empty so far |
-| `@pacport/connector` | LTI 1.3 launch and Deep Linking, codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Node container adapter only |
-| `@pacport/client` | First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks, progress rebuilt from the feed, release manifest |
-| `@pacport/publisher` | `build`, `keygen` (dev only), `sign`, `verify`, `diff`; accessibility checks before signing |
-| `dev-operator` | Profiles, events, checks scored in memory, prefix feed, signed snapshots, catalog, bundle mirror. For development only |
+| 2026-11-30 | Specification drafted |
+| 2026-12-22 | Milestone 1 (core, vectors, cross-check) and milestone 2 (Canvas connector, client, `pacport-csv`) built and tested end to end against a real Canvas |
 
-Tested end to end against a real Canvas (LTI 1.3 Deep Linking from Modules, student launch, course mode in a
-headless browser, feed sync, grade in the gradebook) with the scripts in [deploy/canvas-e2e](../deploy/canvas-e2e).
+What is built, and what is not yet, is in [implementation-notes.md](implementation-notes.md).
 
-## Choices where the specification is silent
+## Open questions
 
-Each of these needs a decision in the specification before v1; until then this is what PacPort does.
-
-1. **Launch fragment.** Besides `c` (code) and `t` (seat token), the fragment carries `e` (edition) and `ch`
-   (chapter): `/book/<book-id>#c=…&e=1.0&ch=3`. Edition and chapter are not secret, but keeping them in the fragment
-   keeps them out of operator logs.
-2. **Who signs check results.** The specification has the operator seal check results to `enc_pub` but says nothing
-   about the signature every feed record carries. The operator signs the ciphertext with its authorization key, and
-   the record adds `signer_key_id`. The connector verifies it against the operator's registry entry.
-3. **Signed check submissions.** The client signs canonical JSON `{ check_id, lookup_id, answers }` with the profile
-   signing key; the submission is `POST /checks/{check_id}/submit { lookup_id, answers, signature }`.
-4. **Signed profile deletion.** `DELETE /profiles/{lookup_id}` with `{ signature }` over canonical
-   `{ action: "delete_profile", lookup_id }`.
-5. **Prefix paging.** `GET /feed/prefix/{p}?since=YYYY-MM-DD&cursor=…`; the next cursor is in a `pac-next` response
-   header. Bodies are JSON Lines with `Content-Encoding: gzip`.
-6. **Snapshot index.** The response is `{ index, key_id, signature }`, where `index` is
-   `{ format: "pac-snapshot/1", operator_id, date, parts: [{ url, records, sha256 }] }`.
-7. **Progress on a new device.** The client downloads its own 3-character prefix bucket and decrypts its records
-   locally, so the operator never sees a request for one lookup ID.
-8. **Record fields.** `check_result` carries `check_id`, `book`, `chapter`, `score`, `max_score`, `item_results`,
-   `date`. `assessment_result` carries `max_score` too. The JSON Schemas are still to be written.
-9. **Operator entries before the registry log.** Until the steward's log exists, each operator publishes
-   `operator.json` (`operator_id`, `course_mode_origin`, `feed_endpoint`, `catalog_url`, `client_manifest_url`,
-   `auth_key`). `catalog_url` is not yet in the specification's operator entry.
-10. **Grades for readings.** A graded chapter placement scores the best comprehension-check result as a percentage, or
-    100 once the chapter is marked complete if it has no check. Only that score reaches the LMS.
-11. **Chapter rendering.** Chapter HTML goes into a sandboxed frame (no scripts, no same-origin). Stylesheets are
-    inlined, CSS `url()` references dropped, images replaced by data URLs of hash-checked files, and links removed.
-12. **Checks of the course-mode client.** The connector re-fetches the client release manifest every 15 minutes, and
-    at once when a cached hash disagrees with the pin, and refuses to send students to a client that does not match.
-
-## Not done yet
-
-- Cloudflare Workers adapter for the connector (D1, Cron Triggers, Queues). The code is one fetch-style handler,
-  but the database calls are synchronous `node:sqlite` and need an async layer first.
-- Edition prompt on course copy, retention schedule and purge, Postgres for large deployments.
-- JSON Schemas, the blocklist, and freezing word lists v1.
-- Milestone 3 onward: vendor SDK and option A, registry log, publisher key registry, conformance suite, reproducible
-  build checks in CI, phase 2 blind tokens, OHTTP, the student hub extension.
-- `tsc --checkJs` type checking in CI.
+- Who is the steward organization, and when do the repositories move there?
+- The specification choices listed in [implementation-notes.md](implementation-notes.md) need decisions before v1.
+- Word lists v1 need a human review and a blocklist before they are frozen.

@@ -2,7 +2,7 @@
 
 ## 1. Run the connector
 
-See [deploy/container](../deploy/container): copy `connector.example.json` to `connector.json` and `.env.example` to
+See [deploy/container](https://github.com/theGove/pac/tree/main/deploy/container): copy `connector.example.json` to `connector.json` and `.env.example` to
 `.env`, fill them in, then:
 
 ```
@@ -22,7 +22,7 @@ In Canvas: **Admin → Developer Keys → + Developer Key → LTI Key**, method 
 Then **Settings → Apps → + App → By Client ID** in the account or course, with the key's client ID. Note the
 deployment ID (the app's gear menu → Deployment Id).
 
-For a development Canvas you can do both steps with [register-canvas-tool.rb](../deploy/canvas-e2e/register-canvas-tool.rb).
+For a development Canvas you can do both steps with [register-canvas-tool.rb](https://github.com/theGove/pac/blob/main/deploy/canvas-e2e/register-canvas-tool.rb).
 
 Canvas checks tool signatures with its own LTI keys. A development Canvas ships 512-bit example keys in
 `config/dynamic_settings.yml`, which current JWT libraries (including `jose`) refuse; replace them with a 2048-bit key.
