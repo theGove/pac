@@ -259,3 +259,55 @@ export async function checkClient(operatorBase, o = {}) {
   check('client.no_third_party', !external.length, external.length ? `loads from: ${external.join(', ')}` : 'the page loads nothing from other hosts');
   return results;
 }
+
+/**
+ * Black-box checks of a university connector from outside: what anyone on the internet can reach.
+ * The keys it publishes, refusal of unregistered platforms and forged launches, session and admin
+ * guards, the anonymous Canvas configuration, and the security headers on its pages. Changes nothing.
+ * @param {string} base connector URL @param {{ fetch?: typeof fetch }} [o]
+ */
+export async function checkConnector(base, o = {}) {
+  const { f, results, check, get } = harness(base, o);
+  const url = base.replace(/\/$/, '');
+  const form = (p, fields) => f(`${url}${p}`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() });
+  const refused = (r) => r.status >= 400 && r.status < 500 && !r.headers.get('location');
+
+  const jwks = await (await get('/lti/jwks')).json().catch(() => null);
+  const keys = jwks?.keys ?? [];
+  check('connector.jwks', keys.length && keys.every((k) => k.kty === 'RSA' && k.n && k.e && k.kid), 'publishes its LTI tool key as an RSA JWK with a kid');
+  check('connector.jwks_public', keys.length && keys.every((k) => !['d', 'p', 'q', 'dp', 'dq', 'qi', 'k'].some((x) => x in k)), 'no private key fields');
+  check('connector.key_size', keys.length && keys.every((k) => core.fromB64u(k.n).length >= 256), 'RSA keys of at least 2048 bits');
+
+  const cfg = await (await get('/lti/config.json')).json().catch(() => null);
+  const levels = cfg?.extensions?.map((e) => e.privacy_level) ?? [];
+  if (cfg) check('connector.anonymous', levels.length && levels.every((v) => v === 'anonymous'), `its Canvas configuration asks for no names or emails: privacy_level ${levels.join(', ') || 'missing'}`);
+
+  const login = await form('/lti/login', { iss: 'https://unregistered.invalid', login_hint: 'x', target_link_uri: `${url}/lti/launch`, client_id: 'x' });
+  check('connector.login_unregistered', refused(login), `an unregistered platform's login is refused: status ${login.status}`);
+  const page = await login.text();
+  const csp = parseCsp(login.headers.get('content-security-policy'));
+  check('connector.headers', login.headers.get('referrer-policy') === 'no-referrer' && csp['default-src']?.[0] === "'none'" && login.headers.get('x-content-type-options') === 'nosniff', 'pages send no referrer, a default-src \'none\' CSP and nosniff');
+  check('connector.no_cors', !login.headers.get('access-control-allow-origin'), 'pages cannot be read cross-origin');
+  check('connector.no_detail', !/stack|at \w+ \(|Error:/.test(page), 'error pages do not show internals');
+
+  const enc = (v) => core.toB64u(new TextEncoder().encode(JSON.stringify(v)));
+  const none = `${enc({ alg: 'none', typ: 'JWT' })}.${enc({ iss: 'https://canvas.instructure.com', aud: 'x', sub: 'x', exp: 9999999999 })}.`;
+  const l1 = await form('/lti/launch', { id_token: none, state: 'x' });
+  check('connector.launch_unsigned', refused(l1), `an unsigned launch (alg none) is refused: status ${l1.status}`);
+  const l2 = await form('/lti/launch', { id_token: 'not.a.jwt', state: 'x' });
+  check('connector.launch_garbage', refused(l2), `a malformed launch is refused: status ${l2.status}`);
+  const l3 = await form('/lti/launch', {});
+  check('connector.launch_empty', refused(l3), `a launch without a token is refused: status ${l3.status}`);
+  const dl = await form('/lti/deeplink/submit', { session: 'forged', items: 'reading|x|1|1' });
+  check('connector.deeplink_session', refused(dl), `a deep-link submission without a session is refused: status ${dl.status}`);
+  const ss = await form('/staff/sync', { session: 'forged' });
+  check('connector.staff_session', refused(ss), `staff actions need a launch session: status ${ss.status}`);
+  for (const p of ['/admin', '/admin/audit', '/admin/context?platform=x&context=y']) {
+    const r = await f(`${url}${p}`, { redirect: 'manual' });
+    const body = await r.text();
+    check(`connector.admin_guard${p === '/admin' ? '' : p.replace(/\?.*/, '').replace('/admin', '')}`, r.status === 401 && !/<table/.test(body), `${p} needs the admin sign-in: status ${r.status}`);
+  }
+  const bad = await form('/admin/login', { password: core.toB64u(core.randomBytes(12)) });
+  check('connector.admin_password', bad.status === 401 && !bad.headers.get('set-cookie'), 'a wrong admin password is refused and sets no cookie');
+  return results;
+}

@@ -10,7 +10,12 @@ import { openStore } from '../../dev-operator/src/store.js';
 import { build as buildBundle } from '../../publisher/src/index.js';
 import { createVendor } from '@pacport/vendor-sdk';
 import { createVendorApp } from '../../dev-vendor/src/app.js';
-import { checkClient, checkOperator, checkVendor, validate } from '../src/index.js';
+import { generateKeyPair, exportJWK } from 'jose';
+import { DatabaseSync } from 'node:sqlite';
+import { loadWordLists } from '@pacport/core/wordlists';
+import { createConnector } from '../../connector/src/app.js';
+import { importCodeKey } from '../../connector/src/codes.js';
+import { checkClient, checkConnector, checkOperator, checkVendor, validate } from '../src/index.js';
 
 const vec = (n) => JSON.parse(readFileSync(new URL(`../../../spec/vectors/v1/${n}`, import.meta.url), 'utf8'));
 
@@ -117,5 +122,29 @@ describe('client conformance (a fresh client build)', () => {
     writeFileSync(join(out, 'styles.css'), 'body{}');
     const bad = await checkClient(OPS, { fetch: route, stewardKey: steward.pub });
     expect(bad.filter((r) => !r.ok).map((r) => r.id)).toEqual(['client.files']);
+  }, 60_000);
+});
+
+describe('connector conformance (outside checks)', () => {
+  it('passes every check, and catches a page readable cross-origin', async () => {
+    const make = async () => {
+      const { privateKey, publicKey } = await generateKeyPair('RS256', { modulusLength: 2048, extractable: true });
+      const toolKey = { privateJwk: { ...(await exportJWK(privateKey)), kid: 't1', alg: 'RS256' }, publicJwk: { ...(await exportJWK(publicKey)), kid: 't1', alg: 'RS256' } };
+      const conn = await createConnector({ config: { public_url: 'https://c.test', platforms: [], operators: [] }, db: new DatabaseSync(':memory:'),
+        codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))), toolKey, adminPassword: 'pw', wordLists: loadWordLists('v1'), staticFiles: {} });
+      return (u, init) => conn.handle(new Request(u, init));
+    };
+    const good = await make();
+    const results = await checkConnector('https://c.test', { fetch: good });
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(results.length).toBe(17);
+    const leaky = async (u, init) => {
+      const r = await good(u, init);
+      const h = new Headers(r.headers);
+      h.set('access-control-allow-origin', '*');
+      return new Response(r.body, { status: r.status, headers: h });
+    };
+    const bad = await checkConnector('https://c.test', { fetch: leaky });
+    expect(bad.filter((r) => !r.ok).map((r) => r.id)).toEqual(['connector.no_cors']);
   }, 60_000);
 });
