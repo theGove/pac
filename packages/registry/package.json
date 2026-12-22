@@ -1,0 +1,10 @@
+{
+  "name": "@pacport/registry",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "PAC registry: entries for vendor keys, operators, publisher keys and revocations. Starts as a steward-signed static list; the tlog-tiles log comes later",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.js" },
+  "bin": { "pacport-registry": "./bin/pacport-registry.js" },
+  "dependencies": { "@pacport/core": "0.1.0" }
+}
