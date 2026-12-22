@@ -1,13 +1,14 @@
 /**
- * Operator profiles. Each configured operator is described by its registry entry (operator ID,
- * course-mode origin, feed endpoint, catalog, client release manifest, authorization key). Until the
- * steward's registry log exists (milestone 4), entries are read from each operator's published
- * operator.json, named in configuration. No connector code knows any particular operator.
+ * Operator profiles. Each configured operator is described by its entry: operator ID, course-mode
+ * origin, feed endpoint, catalog, client release manifest and authorization key. The operator
+ * publishes operator.json (named in configuration). When the connector has the steward's registry,
+ * the registry's operator entry wins for everything it lists, so an operator cannot point a connector
+ * somewhere its certification does not cover. No connector code knows any particular operator.
  */
 import { sha256, toHex } from '@pacport/core';
 import { hostOf } from './egress.js';
 
-export function createOperators({ db, egress, configured, now = () => new Date() }) {
+export function createOperators({ db, egress, configured, registry = null, now = () => new Date() }) {
   const get = db.prepare('SELECT * FROM operator_profiles WHERE operator_id = ?');
   const put = db.prepare(`INSERT INTO operator_profiles (operator_id, entry, fetched) VALUES (?, ?, ?)
     ON CONFLICT(operator_id) DO UPDATE SET entry = excluded.entry, fetched = excluded.fetched`);
@@ -19,8 +20,17 @@ export function createOperators({ db, egress, configured, now = () => new Date()
       const cfg = configured.find((c) => c.id === id);
       const r = await egress(cfg.registry_url, { headers: { accept: 'application/json' } });
       if (!r.ok) throw new Error('registry_unavailable');
-      const entry = await r.json();
+      let entry = await r.json();
       if (entry.operator_id !== id) throw new Error('registry_mismatch');
+      if (registry) {
+        const reg = (await registry.load()).operator(id, now().toISOString().slice(0, 10));
+        if (!reg) throw new Error('operator_not_in_registry');
+        entry = {
+          ...entry, course_mode_origin: reg.course_mode_origin, feed_endpoint: reg.feed_endpoint,
+          client_manifest_url: reg.client_manifest_url ?? entry.client_manifest_url, catalog_url: reg.catalog_url ?? entry.catalog_url,
+          auth_key: { key_id: reg.key_id, public_key: reg.public_key }, from_registry: true,
+        };
+      }
       for (const u of [entry.feed_endpoint, entry.catalog_url, entry.client_manifest_url]) if (u) egress.allow(hostOf(u));
       await put.run(id, JSON.stringify(entry), now().toISOString());
       return entry;

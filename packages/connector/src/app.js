@@ -45,8 +45,8 @@ export async function createConnector(o) {
     db.prepare('INSERT INTO audit_log (at, actor, action, detail) VALUES (?, ?, ?, ?)').run(new Date().toISOString(), actor, action, detail ? JSON.stringify(detail) : null);
   const codes = createCodes(db, o.codeKey, today);
   const lti = createLti({ db, egress, platforms: config.platforms, publicUrl, toolKey: o.toolKey });
-  const operators = createOperators({ db, egress, configured: config.operators });
   const registry = createRegistry({ db, egress, config: config.registry });
+  const operators = createOperators({ db, egress, configured: config.operators, registry });
   const feed = createFeed({ db, egress, codes, operators, registry, audit, today });
   const grades = createGrades({ db, lti, platforms: config.platforms, audit });
   const operatorFor = () => config.default_operator ?? config.operators[0].id;

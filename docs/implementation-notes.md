@@ -10,7 +10,7 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | `@pacport/core` | Codes, HKDF derivation, code words, libsodium-compatible sealed boxes (noble), signed records, RFC 8785 canonical JSON, bundle manifest checks |
 | Test vectors v1 | Draft: normalization, derivation, canonical JSON, records, vendor results (valid, revoked, tampered), code words with a blocklist retry. All reproduced by `spec/crosscheck/check_vectors.py` with PyNaCl |
 | Word lists v1 | Draft: three disjoint lists of 1,024 words; the blocklist is empty so far |
-| `@pacport/connector` | LTI 1.3 launch and Deep Linking (readings and vendor assessments), codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, vendor results verified against the registry, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Adapters for a Node container (SQLite) and Cloudflare Workers (D1, Cron Trigger); the Workers one is tested with `wrangler dev` and a D1-shaped test database, not yet deployed |
+| `@pacport/connector` | LTI 1.3 launch and Deep Linking (readings and vendor assessments), codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, operator entries and vendor results checked against the registry, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Adapters for a Node container (SQLite) and Cloudflare Workers (D1, Cron Trigger); the Workers one is tested with `wrangler dev` and a D1-shaped test database, not yet deployed |
 | `@pacport/client` | Publisher and vendor keys from the registry log (through the operator's mirror, checked against the steward key built into the release, last checkpoint kept on the device). First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks, vendor assessments in a sandboxed frame (option A), progress and scores rebuilt from the feed, release manifest |
 | `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; key validity by date; the registry as a C2SP `tlog-tiles` log with a signed-note checkpoint (checked against the RFC 6962 reference roots and the C2SP signed-note example), and as a signed list; `pacport-registry` CLI |
 | `@pacport/vendor-sdk` | Verifies operator authorizations against the registry (kid, aud, expiry, replay), seals and signs results, returns them to the issuing operator |
@@ -46,9 +46,11 @@ Each of these needs a decision in the specification before v1; until then this i
 8. **Record fields.** `check_result` carries `check_id`, `book`, `chapter`, `score`, `max_score`, `item_results`,
    `date`. `assessment_result` carries `max_score` too. `section_complete` carries `book`, `chapter` and `section`
    (a string such as `"3.2"`). The draft JSON Schemas in `spec/schemas/v1` pin these down.
-9. **Operator entries before the registry log.** Until the steward's log exists, each operator publishes
-   `operator.json` (`operator_id`, `course_mode_origin`, `feed_endpoint`, `catalog_url`, `client_manifest_url`,
-   `auth_key`). `catalog_url` is not yet in the specification's operator entry.
+9. **Operator entries.** Each operator also publishes `operator.json` (`operator_id`, `course_mode_origin`,
+   `feed_endpoint`, `catalog_url`, `client_manifest_url`, `auth_key`). A connector with the steward's registry takes
+   the course-mode origin, feed endpoint and key from the registry's operator entry (and the catalog and manifest
+   URLs when the entry has them), and refuses an operator the registry does not list; `operator.json` fills in the
+   rest. `catalog_url` is not yet in the specification's operator entry.
 10. **Grades for readings.** A graded chapter placement scores the best comprehension-check result as a percentage, or
     100 once the chapter is marked complete if it has no check. Only that score reaches the LMS.
 11. **Chapter rendering.** Chapter HTML goes into a sandboxed frame (no scripts, no same-origin). Stylesheets are
@@ -105,8 +107,6 @@ Each of these needs a decision in the specification before v1; until then this i
 - Postgres for large deployments.
 - The blocklist, and freezing word lists v1 and the schemas.
 - Conformance checks for connectors, clients and vendors (only operators so far).
-- Witness cosignatures on registry checkpoints, and proofs for verifiers that do not read the whole log; operator
-  entries from the registry in the connector (still each operator's `operator.json`, though record signatures are
-  checked against the registry).
+- Witness cosignatures on registry checkpoints, and proofs for verifiers that do not read the whole log.
 - Option C (item API over OHTTP), independent verification of reproducible builds (CI checks only that two builds match), phase 2 blind tokens, the
   student hub extension.
