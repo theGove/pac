@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")"
 git -C ../.. pull -q
+export SOURCE_COMMIT="$(git -C ../.. rev-parse HEAD)"
 docker build -q -f Dockerfile -t pacport ../.. >/dev/null 2>&1
 docker compose up -d operator connector >/dev/null 2>&1
 docker compose run --rm build | tail -1

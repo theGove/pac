@@ -190,3 +190,72 @@ export async function checkVendor(operatorBase, o = {}) {
   }
   return results;
 }
+
+/** Parses a Content-Security-Policy header into { directive: [sources] }. */
+export function parseCsp(header) {
+  const out = {};
+  for (const part of (header ?? '').split(';')) {
+    const [name, ...src] = part.trim().split(/\s+/).filter(Boolean);
+    if (name && !(name.toLowerCase() in out)) out[name.toLowerCase()] = src;
+  }
+  return out;
+}
+
+/**
+ * Black-box checks of an operator's course-mode client release: the signed release manifest, the
+ * served files against it, and the page's isolation (CSP, referrer, no third-party hosts). Reads only.
+ * @param {string} operatorBase operator API URL
+ * @param {{ fetch?: typeof fetch, stewardKey?: Uint8Array }} [o]
+ */
+export async function checkClient(operatorBase, o = {}) {
+  const { f, results, check, get } = harness(operatorBase, o);
+  const entry = await (await get('/operator.json')).json().catch(() => null);
+  if (!check('client.entry', entry?.client_manifest_url && entry?.course_mode_origin && entry?.auth_key, 'operator.json names the client release manifest')) return results;
+  const origin = new URL(entry.course_mode_origin).origin;
+  const api = new URL(entry.feed_endpoint).origin;
+  check('client.manifest_location', entry.client_manifest_url === `${origin}/.well-known/pac/client-release.json`, 'the manifest is at /.well-known/pac/client-release.json on the course-mode origin');
+
+  const mr = await f(entry.client_manifest_url);
+  const bytes = new Uint8Array(await mr.arrayBuffer());
+  let manifest = null;
+  try { manifest = JSON.parse(new TextDecoder().decode(bytes)); } catch { manifest = null; }
+  const me = manifest ? validate('client-release', manifest) : ['not JSON'];
+  if (!check('client.manifest_schema', mr.ok && !me.length, me.join('; ') || 'matches client-release.json')) return results;
+  check('client.manifest_canonical', new TextDecoder().decode(bytes) === core.canonicalJson(manifest), 'served as canonical JSON, so its hash can be pinned');
+  const sig = await (await f(`${entry.client_manifest_url}.sig`)).json().catch(() => null);
+  check('client.manifest_signed', sig?.key_id === entry.auth_key.key_id && core.verifyBytes(bytes, sig.signature ?? '', core.fromB64u(entry.auth_key.public_key)),
+    'detached signature by the operator\'s key');
+  check('client.source', /^[0-9a-f]{40}$/.test(manifest.source.commit), `names the source commit it was built from: ${manifest.source.commit}`);
+
+  const bad = [];
+  for (const file of manifest.files) {
+    const r = await f(`${origin}${file.path}`);
+    const h = core.toHex(await core.sha256(new Uint8Array(await r.arrayBuffer())));
+    if (!r.ok || h !== file.sha256) bad.push(file.path);
+  }
+  check('client.files', !bad.length, bad.length ? `differ from the manifest: ${bad.join(', ')}` : `${manifest.files.length} files match the manifest`);
+
+  const page = await f(`${origin}/`);
+  const html = await page.text();
+  const index = manifest.files.find((x) => x.path === '/index.html');
+  check('client.index', index && core.toHex(await core.sha256(new TextEncoder().encode(html))) === index.sha256, 'the page at / is the released index.html');
+  const csp = parseCsp(page.headers.get('content-security-policy'));
+  const hosts = (srcs) => (srcs ?? []).filter((s) => !/^'|^(data|blob):$/.test(s));
+  check('client.csp_script', csp['script-src'] && !hosts(csp['script-src']).length && !csp['script-src'].some((s) => /unsafe-(inline|eval)/.test(s)), `script-src: ${(csp['script-src'] ?? ['missing']).join(' ')}`);
+  const connect = hosts(csp['connect-src']).map((s) => s.replace(/\/$/, ''));
+  check('client.csp_connect', csp['connect-src'] && connect.every((s) => s === api), `connect-src allows only the operator API: ${(csp['connect-src'] ?? ['missing']).join(' ')}`);
+  check('client.csp_default', csp['default-src']?.length === 1 && ["'none'", "'self'"].includes(csp['default-src'][0]), `default-src: ${(csp['default-src'] ?? ['missing']).join(' ')}`);
+  check('client.csp_ancestors', csp['frame-ancestors'] && !csp['frame-ancestors'].includes('*'), `frame-ancestors: ${(csp['frame-ancestors'] ?? ['missing']).join(' ')}`);
+  const list = await (await get('/registry/vendors')).json().catch(() => null);
+  let reg = null;
+  if (o.stewardKey && list) reg = await openRegistry(list, o.stewardKey).catch(() => null);
+  const today = new Date().toISOString().slice(0, 10);
+  const vendorOrigins = new Set((reg ? reg.vendors(today) : (list?.list?.entries ?? []).map((e) => e.entry).filter((e) => e.type === 'vendor_key')).map((e) => new URL(e.origin).origin));
+  const frames = hosts(csp['frame-src']).map((s) => new URL(s).origin);
+  check('client.csp_frames', frames.every((s) => vendorOrigins.has(s)), frames.length ? `frame-src only registered vendors: ${frames.join(' ')}` : 'no frames');
+  check('client.referrer', page.headers.get('referrer-policy') === 'no-referrer', 'Referrer-Policy: no-referrer');
+  check('client.nosniff', page.headers.get('x-content-type-options') === 'nosniff', 'X-Content-Type-Options: nosniff');
+  const external = [...html.matchAll(/(?:src|href)\s*=\s*["']?(https?:)?\/\/([^"'\s>/]+)/gi)].map((m) => m[2]).filter((h) => h !== new URL(origin).host);
+  check('client.no_third_party', !external.length, external.length ? `loads from: ${external.join(', ')}` : 'the page loads nothing from other hosts');
+  return results;
+}

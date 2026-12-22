@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as core from '@pacport/core';
@@ -9,7 +10,7 @@ import { openStore } from '../../dev-operator/src/store.js';
 import { build as buildBundle } from '../../publisher/src/index.js';
 import { createVendor } from '@pacport/vendor-sdk';
 import { createVendorApp } from '../../dev-vendor/src/app.js';
-import { checkOperator, checkVendor, validate } from '../src/index.js';
+import { checkClient, checkOperator, checkVendor, validate } from '../src/index.js';
 
 const vec = (n) => JSON.parse(readFileSync(new URL(`../../../spec/vectors/v1/${n}`, import.meta.url), 'utf8'));
 
@@ -87,4 +88,34 @@ describe('vendor conformance (sample vendor through the dev operator)', () => {
     const bad = await checkVendor(OPS, { fetch: route, stewardKey: steward.pub, waitMs: 0 });
     expect(bad.filter((r) => !r.ok).map((r) => r.id)).toEqual(['vendor.frame_ancestors']);
   });
+});
+
+describe('client conformance (a fresh client build)', () => {
+  it('passes every check with the example Caddy headers, and catches a changed file', async () => {
+    const OPS = 'https://operator.test', CLIENT = 'https://client.test';
+    const dir = mkdtempSync(join(tmpdir(), 'pac-client-'));
+    const opKey = core.newSigningKey();
+    writeFileSync(join(dir, 'key.json'), JSON.stringify({ secret: core.toB64u(opKey.secret) }));
+    const out = join(dir, 'out');
+    execFileSync(process.execPath, [new URL('../../client/scripts/build.js', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1')], {
+      env: { ...process.env, OUT_DIR: out, OPERATOR_API: OPS, OPERATOR_KEY_FILE: join(dir, 'key.json'), SOURCE_COMMIT: 'a'.repeat(40), SOURCE_DATE_EPOCH: '0' }, stdio: 'ignore' });
+    const caddy = readFileSync(new URL('../../../deploy/container/Caddyfile.example', import.meta.url), 'utf8');
+    const csp = caddy.match(/Content-Security-Policy "([^"]+)"/)[1].replace('https://pac-operator.example.org', OPS).replace(/ frame-src [^;]+;/, '');
+    const headers = { 'content-security-policy': csp, 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' };
+    const steward = core.newSigningKey();
+    const doc = await signList([], steward.secret, '2026-12-22');
+    const operator = await createOperator({ db: openStore(':memory:'), operatorId: 'dev-operator', publicUrl: OPS, courseModeOrigin: CLIENT,
+      clientManifestUrl: `${CLIENT}/.well-known/pac/client-release.json`, authSecret: opKey.secret, bundlesDir: '/nonexistent', checks: {}, registryDoc: () => doc });
+    const client = async (req) => {
+      const p = new URL(req.url).pathname;
+      const f = join(out, p === '/' ? 'index.html' : p);
+      return existsSync(f) ? new Response(readFileSync(f), { headers }) : new Response('not found', { status: 404 });
+    };
+    const route = (u, init) => (new URL(u).origin === OPS ? operator : client)(new Request(u, init));
+    const results = await checkClient(OPS, { fetch: route, stewardKey: steward.pub });
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    writeFileSync(join(out, 'styles.css'), 'body{}');
+    const bad = await checkClient(OPS, { fetch: route, stewardKey: steward.pub });
+    expect(bad.filter((r) => !r.ok).map((r) => r.id)).toEqual(['client.files']);
+  }, 60_000);
 });

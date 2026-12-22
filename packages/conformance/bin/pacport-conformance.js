@@ -4,15 +4,18 @@
 // pacport-conformance vendor <operator-api-url> [--vendor <id>] [--assessment <id>] [--steward-key <base64url>] [--origin <origin>]
 //   Black-box checks of an assessment vendor (option A), through a cooperating operator. Submits empty
 //   answers with a throwaway profile, which it deletes.
+// pacport-conformance client <operator-api-url> [--steward-key <base64url>]
+//   Checks the operator's course-mode client release: signed manifest, served files, CSP. Reads only.
 // pacport-conformance validate <schema> <file.json>
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { fromB64u } from '@pacport/core';
-import { checkOperator, checkVendor, validate, SCHEMAS } from '../src/index.js';
+import { checkClient, checkOperator, checkVendor, validate, SCHEMAS } from '../src/index.js';
 
 const { values, positionals: [cmd, a, b] } = parseArgs({ allowPositionals: true, options: { origin: { type: 'string' }, vendor: { type: 'string' }, assessment: { type: 'string' }, 'steward-key': { type: 'string' } } });
-if ((cmd === 'operator' || cmd === 'vendor') && a) {
+if (['operator', 'vendor', 'client'].includes(cmd) && a) {
   const results = cmd === 'operator' ? await checkOperator(a, { origin: values.origin })
+    : cmd === 'client' ? await checkClient(a, { stewardKey: values['steward-key'] ? fromB64u(values['steward-key']) : undefined })
     : await checkVendor(a, { origin: values.origin, vendorId: values.vendor, assessmentId: values.assessment,
       stewardKey: values['steward-key'] ? fromB64u(values['steward-key']) : undefined });
   for (const r of results) console.log(`${r.ok ? 'pass' : 'FAIL'}  ${r.id.padEnd(32)} ${r.detail}`);
@@ -24,6 +27,6 @@ if ((cmd === 'operator' || cmd === 'vendor') && a) {
   console.log(errors.length ? errors.join('\n') : 'valid');
   process.exit(errors.length ? 1 : 0);
 } else {
-  console.error(`usage: pacport-conformance operator <api-url> [--origin <origin>]\n       pacport-conformance vendor <operator-api-url> [--vendor <id>] [--assessment <id>] [--steward-key <key>]\n       pacport-conformance validate <${SCHEMAS.join('|')}> <file.json>`);
+  console.error(`usage: pacport-conformance operator <api-url> [--origin <origin>]\n       pacport-conformance vendor <operator-api-url> [--vendor <id>] [--assessment <id>] [--steward-key <key>]\n       pacport-conformance client <operator-api-url> [--steward-key <key>]\n       pacport-conformance validate <${SCHEMAS.join('|')}> <file.json>`);
   process.exit(2);
 }
