@@ -536,7 +536,6 @@ lotus
 lovebird
 lungfish
 lupin
-lynx
 lyrebird
 macadamia
 macaroni
@@ -1004,6 +1003,7 @@ wolf
 wolverine
 wombat
 wonton
+woodchuck
 woodlark
 wool
 workhorse

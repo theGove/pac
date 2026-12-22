@@ -19,10 +19,10 @@
       "attempt": 0,
       "words": [
         "nubby",
-        "rutabaga",
+        "sable",
         "airliner"
       ],
-      "phrase": "Nubby Rutabaga Airliner"
+      "phrase": "Nubby Sable Airliner"
     },
     {
       "code": "ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
@@ -30,10 +30,10 @@
       "attempt": 0,
       "words": [
         "herbal",
-        "tentacle",
+        "terrapin",
         "streetcar"
       ],
-      "phrase": "Herbal Tentacle Streetcar"
+      "phrase": "Herbal Terrapin Streetcar"
     },
     {
       "code": "23456723456723456723456723",
@@ -41,19 +41,19 @@
       "attempt": 0,
       "words": [
         "crafty",
-        "starfish",
+        "starfruit",
         "riverbank"
       ],
-      "phrase": "Crafty Starfish Riverbank"
+      "phrase": "Crafty Starfruit Riverbank"
     }
   ],
   "blocklist_retry": {
     "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
-    "extra_blocked_phrase": "nubby rutabaga airliner",
+    "extra_blocked_phrase": "nubby sable airliner",
     "attempt": 1,
     "words": [
       "alight",
-      "tiger",
+      "tigress",
       "dustpan"
     ]
   }
