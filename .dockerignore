@@ -1,0 +1,8 @@
+node_modules
+**/node_modules
+.git
+deploy/container/.env
+deploy/container/out
+packages/client/dist
+examples/keys
+examples/bundles
