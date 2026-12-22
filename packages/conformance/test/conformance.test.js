@@ -7,7 +7,9 @@ import { countersign, makeEntry, openRegistry, signList } from '@pacport/registr
 import { createOperator } from '../../dev-operator/src/app.js';
 import { openStore } from '../../dev-operator/src/store.js';
 import { build as buildBundle } from '../../publisher/src/index.js';
-import { checkOperator, validate } from '../src/index.js';
+import { createVendor } from '@pacport/vendor-sdk';
+import { createVendorApp } from '../../dev-vendor/src/app.js';
+import { checkOperator, checkVendor, validate } from '../src/index.js';
 
 const vec = (n) => JSON.parse(readFileSync(new URL(`../../../spec/vectors/v1/${n}`, import.meta.url), 'utf8'));
 
@@ -49,5 +51,40 @@ describe('operator conformance (dev operator)', () => {
     const results = await checkOperator(OPS, { fetch: (u, init) => operator(new Request(u, init)) });
     expect(results.filter((r) => !r.ok)).toEqual([]);
     expect(results.length).toBeGreaterThan(25);
+  });
+});
+
+describe('vendor conformance (sample vendor through the dev operator)', () => {
+  it('passes every check', async () => {
+    const OPS = 'https://operator.test', VENDOR = 'https://vendor.test';
+    const steward = core.newSigningKey(), opKey = core.newSigningKey(), vendorKey = core.newSigningKey();
+    const doc = await signList([
+      countersign(await makeEntry('operator', opKey.secret, { operator_id: 'dev-operator', name: 'Dev', course_mode_origin: 'https://client.test', feed_endpoint: OPS }, '2026-01-01'), steward.secret),
+      countersign(await makeEntry('vendor_key', vendorKey.secret, { vendor_id: 'pacport-sample-vendor', name: 'Sample', origin: VENDOR }, '2026-01-01'), steward.secret),
+    ], steward.secret, '2026-12-22');
+    const view = await openRegistry(doc, steward.pub);
+    const apps = {};
+    const route = (u, init) => apps[new URL(u).origin](new Request(u, init));
+    apps[OPS] = await createOperator({ db: openStore(':memory:'), operatorId: 'dev-operator', publicUrl: OPS, courseModeOrigin: 'https://client.test',
+      authSecret: opKey.secret, bundlesDir: '/nonexistent', checks: {},
+      assessments: [{ vendor_id: 'pacport-sample-vendor', assessment_id: 'pond-quiz-1', title: 'Quiz' }], registry: async () => view, registryDoc: () => doc });
+    const st = (f) => ({ body: readFileSync(new URL(`../../dev-vendor/static/${f}`, import.meta.url), 'utf8'), type: 'text/plain' });
+    const vendor = await createVendor({ vendorId: 'pacport-sample-vendor', secret: vendorKey.secret, registry: async () => view, fetch: route });
+    apps[VENDOR] = createVendorApp({ vendor, assessments: JSON.parse(readFileSync(new URL('../../dev-vendor/data/assessments.json', import.meta.url), 'utf8')),
+      staticFiles: { 'frame.html': st('frame.html'), 'frame.js': st('frame.js'), 'frame.css': st('frame.css') } });
+    const results = await checkVendor(OPS, { fetch: route, stewardKey: steward.pub, waitMs: 0 });
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(results.length).toBeGreaterThan(15);
+
+    // A vendor that lets any page frame it fails.
+    const good = apps[VENDOR];
+    apps[VENDOR] = async (req) => {
+      const r = await good(req);
+      const h = new Headers(r.headers);
+      if (h.has('content-security-policy')) h.set('content-security-policy', h.get('content-security-policy').replace(/frame-ancestors[^;]*/, 'frame-ancestors *'));
+      return new Response(r.body, { status: r.status, headers: h });
+    };
+    const bad = await checkVendor(OPS, { fetch: route, stewardKey: steward.pub, waitMs: 0 });
+    expect(bad.filter((r) => !r.ok).map((r) => r.id)).toEqual(['vendor.frame_ancestors']);
   });
 });

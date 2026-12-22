@@ -4,12 +4,13 @@
  * Each check is { id, ok, detail }; ids name the specification section they come from.
  */
 import * as core from '@pacport/core';
+import { openRegistry } from '@pacport/registry';
 import { validate } from './schemas.js';
 
 export { validate, SCHEMAS } from './schemas.js';
 
-/** @param {string} base operator API URL @param {{ fetch?: typeof fetch, origin?: string }} [o] */
-export async function checkOperator(base, o = {}) {
+/** Shared request helpers for one API base. */
+function harness(base, o) {
   const f = o.fetch ?? fetch;
   base = base.replace(/\/$/, '');
   const results = [];
@@ -22,6 +23,13 @@ export async function checkOperator(base, o = {}) {
     if (b[0] === 0x1f && b[1] === 0x8b) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     return new TextDecoder().decode(b);
   };
+  const feed = async (lookupId) => (await text(await get(`/feed/prefix/${lookupId.slice(0, 3)}`))).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.lookup_id === lookupId);
+  return { f, base, results, check, get, post, text, feed };
+}
+
+/** @param {string} base operator API URL @param {{ fetch?: typeof fetch, origin?: string }} [o] */
+export async function checkOperator(base, o = {}) {
+  const { f, results, check, get, post, text } = harness(base, o);
 
   // Operator entry and catalog
   const entry = await (await get('/operator.json')).json().catch(() => null);
@@ -99,5 +107,86 @@ export async function checkOperator(base, o = {}) {
   check('profiles.delete', (await post(`/profiles/${k.lookupId}`, { signature: core.signCanonical({ action: 'delete_profile', lookup_id: k.lookupId }, k.signSecret) }, 'DELETE')).status === 200, 'signed deletion');
   const after = (await text(await get(`/feed/prefix/${k.lookupId.slice(0, 3)}`))).split('\n').filter(Boolean).map((l) => JSON.parse(l));
   check('profiles.deleted_from_feed', !after.some((r) => r.lookup_id === k.lookupId), 'the profile\'s records leave the feed');
+  return results;
+}
+
+/**
+ * Black-box checks of an assessment vendor (transport option A), driven through a cooperating operator:
+ * the suite registers a throwaway profile there, gets a real authorization, and plays the
+ * course-mode client's part against the vendor's frame and item endpoints. It submits empty answers,
+ * so the vendor returns a real (zero) result to the operator; the profile is deleted at the end.
+ * @param {string} operatorBase operator API URL
+ * @param {{ fetch?: typeof fetch, origin?: string, vendorId?: string, assessmentId?: string,
+ *   stewardKey?: Uint8Array, waitMs?: number }} [o]
+ *   origin: the course-mode origin to send (defaults to the operator's). stewardKey: check the
+ *   registry list the operator mirrors against it.
+ */
+export async function checkVendor(operatorBase, o = {}) {
+  const { f, results, check, get, post, feed } = harness(operatorBase, o);
+  const entry = await (await get('/operator.json')).json().catch(() => null);
+  const catalog = await (await get('/catalog.json')).json().catch(() => null);
+  const a = catalog?.assessments?.find((x) => (!o.vendorId || x.vendor_id === o.vendorId) && (!o.assessmentId || x.assessment_id === o.assessmentId));
+  if (!check('vendor.listed', a, 'the operator\'s catalog lists the assessment')) return results;
+  const parent = new URL(o.origin ?? entry?.course_mode_origin).origin;
+
+  const code = core.generateCode();
+  const k = await core.deriveProfile(code);
+  if (!check('vendor.profile', (await post('/profiles', { lookup_id: k.lookupId, sign_pub: core.toB64u(k.signPub), enc_pub: core.toB64u(k.encPub) })).status === 201, 'a throwaway profile at the operator')) return results;
+  const ak = await core.deriveAssessmentKeys(code, a.vendor_id, a.assessment_id);
+  try {
+    const body = { lookup_id: k.lookupId, vendor_id: a.vendor_id, assessment_id: a.assessment_id, assess_pub: core.toB64u(ak.pub) };
+    const ar = await (await post('/authorizations', { ...body, signature: core.signCanonical({ action: 'authorize', ...body }, k.signSecret) })).json().catch(() => ({}));
+    if (!check('vendor.authorization', ar.authorization && ar.frame_url, 'the operator issues an authorization and frame URL')) return results;
+    const vendor = new URL(ar.frame_url).origin;
+    const vpost = (p, b) => f(`${vendor}${p}`, { method: 'POST', headers: { origin: 'null', 'content-type': 'application/json' }, body: JSON.stringify(b) });
+
+    // The frame page
+    const fr = await f(ar.frame_url);
+    const csp = fr.headers.get('content-security-policy') ?? '';
+    const ancestors = (csp.match(/frame-ancestors([^;]*)/)?.[1] ?? '').trim().split(/\s+/).filter(Boolean);
+    check('vendor.frame', fr.ok && /text\/html/.test(fr.headers.get('content-type') ?? ''), `frame page: status ${fr.status}`);
+    check('vendor.frame_ancestors', ancestors.includes(parent) && !ancestors.includes('*'), `frame-ancestors lists the operator's course-mode origin, not *: ${ancestors.join(' ') || 'none'}`);
+    check('vendor.frame_referrer', fr.headers.get('referrer-policy') === 'no-referrer', 'Referrer-Policy: no-referrer');
+    const pre = await f(`${vendor}/pac/v1/items`, { method: 'OPTIONS', headers: { origin: 'null', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
+    check('vendor.cors', pre.ok && ['*', 'null'].includes(pre.headers.get('access-control-allow-origin') ?? ''), 'item endpoints accept the sandboxed frame\'s opaque origin');
+
+    // Authorizations
+    const [h, c, sig] = ar.authorization.split('.');
+    const tampered = `${h}.${c}.${sig.slice(0, -2)}${sig.endsWith('AA') ? 'BB' : 'AA'}`;
+    check('vendor.reject_forged', (await vpost('/pac/v1/items', { authorization: tampered })).status === 403, 'a tampered authorization is refused');
+    const claims = core.decodeAuthorization(ar.authorization).claims;
+    const swapped = `${h}.${core.toB64u(new TextEncoder().encode(JSON.stringify({ ...claims, aud: 'another-vendor' })))}.${sig}`;
+    check('vendor.reject_altered_claims', (await vpost('/pac/v1/items', { authorization: swapped })).status === 403, 'claims changed after signing are refused');
+    const ir = await vpost('/pac/v1/items', { authorization: ar.authorization });
+    const items = await ir.json().catch(() => null);
+    check('vendor.items', ir.ok && Array.isArray(items?.items), `items: status ${ir.status}`);
+    check('vendor.items_no_key', items && !/"(answer|tolerance|correct)"\s*:/.test(JSON.stringify(items)), 'items carry no answer key');
+
+    // Answers and the returned result
+    const sr = await vpost('/pac/v1/answers', { authorization: ar.authorization, answers: {} });
+    check('vendor.answers', sr.ok, `answers: status ${sr.status}`);
+    check('vendor.reject_replay', (await vpost('/pac/v1/answers', { authorization: ar.authorization, answers: {} })).status === 403, 'the same authorization cannot be used twice');
+    let rec;
+    for (let t = 0; t <= (o.waitMs ?? 5000) && !rec; t += 500) {
+      rec = (await feed(k.lookupId)).find((r) => r.kind === 'assessment');
+      if (!rec) await new Promise((r) => setTimeout(r, 500));
+    }
+    if (check('vendor.result_returned', rec, 'the result reaches the operator\'s feed under the student\'s lookup ID')) {
+      const list = await (await get('/registry/vendors')).json().catch(() => null);
+      let reg = null;
+      if (o.stewardKey && list) reg = await openRegistry(list, o.stewardKey).catch(() => null);
+      const ve = reg ? reg.validAt(rec.vendor_key_id, rec.date).entry : list?.list?.entries?.map((e) => e.entry).find((e) => e.key_id === rec.vendor_key_id);
+      check('vendor.result_key', ve?.type === 'vendor_key' && ve.vendor_id === a.vendor_id, reg ? 'signed by the vendor\'s key in the steward-checked registry' : 'signed by a key the operator\'s registry mirror lists for the vendor (pass --steward-key to check the list)');
+      let p = null;
+      try { p = ve ? core.openRecord(rec, ak.secret, core.fromB64u(ve.public_key)) : null; } catch { p = null; }
+      const pe = p ? validate('record-plaintext', p) : ['could not open'];
+      check('vendor.result_sealed', p?.type === 'assessment_result' && p.assessment_id === a.assessment_id && p.vendor_id === a.vendor_id, 'sealed to the per-assessment key and signed');
+      check('vendor.result_schema', !pe.length, pe.join('; ') || 'matches record-plaintext.json');
+      check('vendor.result_anonymous', p && !JSON.stringify(p).includes(k.lookupId), 'no lookup ID in the result');
+    }
+  } finally {
+    ak.secret.fill(0);
+    check('vendor.cleanup', (await post(`/profiles/${k.lookupId}`, { signature: core.signCanonical({ action: 'delete_profile', lookup_id: k.lookupId }, k.signSecret) }, 'DELETE')).status === 200, 'the throwaway profile is deleted');
+  }
   return results;
 }

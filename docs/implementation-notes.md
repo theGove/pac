@@ -15,7 +15,7 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; key validity by date; the registry as a C2SP `tlog-tiles` log with a signed-note checkpoint (checked against the RFC 6962 reference roots and the C2SP signed-note example), and as a signed list; `pacport-registry` CLI |
 | `@pacport/vendor-sdk` | Verifies operator authorizations against the registry (kid, aud, expiry, replay), seals and signs results, returns them to the issuing operator |
 | JSON Schemas v1 | Draft, in `spec/schemas/v1`: record plaintexts, feed records, authorization claims, result returns, registry entries and list, snapshot index, client release and bundle manifests |
-| `@pacport/conformance` | Draft suite v1: schema validation, and 28 black-box checks of an operator API (`pacport-conformance operator <url>`), run in CI against the dev operator and passing against the test deployment |
+| `@pacport/conformance` | Draft suite v1: schema validation, 28 black-box checks of an operator API (`pacport-conformance operator <url>`) and 19 of an option A vendor, driven through a cooperating operator (`pacport-conformance vendor <operator-url>`: frame-ancestors, CORS for the opaque origin, forged, altered and replayed authorizations, no answer key in items, the returned result sealed, signed by a registered key and anonymous). Run in CI against the dev operator and sample vendor, and passing against the test deployment |
 | `dev-vendor` | A sample vendor: the option A frame page, item and answer endpoints, scoring in memory. For development only |
 | `@pacport/publisher` | `build`, `keygen` (dev only), `sign`, `verify`, `diff`; accessibility checks before signing |
 | `dev-operator` | Profiles, events, checks scored in memory, vendor authorizations and return handles, `POST /results`, prefix feed, signed snapshots, catalog, registry mirror, bundle mirror. For development only |
@@ -106,7 +106,7 @@ Each of these needs a decision in the specification before v1; until then this i
 - A deployed Workers connector, and Queues for large feeds (the Cron Trigger runs one sync at a time).
 - Postgres for large deployments.
 - The blocklist, and freezing word lists v1 and the schemas.
-- Conformance checks for connectors, clients and vendors (only operators so far).
+- Conformance checks for connectors and clients (operators and vendors so far).
 - Witness cosignatures on registry checkpoints, and proofs for verifiers that do not read the whole log.
 - Option C (item API over OHTTP), independent verification of reproducible builds (CI checks only that two builds match), phase 2 blind tokens, the
   student hub extension.
