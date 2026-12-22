@@ -60,14 +60,14 @@ export function createLti(o) {
 
   return {
     /** Step 1: the platform starts an OIDC login; we send the browser back to its auth endpoint. */
-    loginRedirect(params) {
+    async loginRedirect(params) {
       const platform = platformFor(params.iss, params.client_id);
       if (!platform) return { error: 'unknown_platform' };
       if (params.target_link_uri && !params.target_link_uri.startsWith(o.publicUrl)) return { error: 'bad_target' };
       const state = toB64u(randomBytes(24));
       const nonce = toB64u(randomBytes(24));
-      db.prepare('DELETE FROM lti_states WHERE created < ?').run(now() - STATE_TTL);
-      db.prepare('INSERT INTO lti_states (state, nonce, platform_id, created) VALUES (?, ?, ?, ?)').run(state, nonce, platform.id, now());
+      await db.prepare('DELETE FROM lti_states WHERE created < ?').run(now() - STATE_TTL);
+      await db.prepare('INSERT INTO lti_states (state, nonce, platform_id, created) VALUES (?, ?, ?, ?)').run(state, nonce, platform.id, now());
       const u = new URL(platform.auth_endpoint);
       const q = {
         scope: 'openid', response_type: 'id_token', response_mode: 'form_post', prompt: 'none',
@@ -80,9 +80,9 @@ export function createLti(o) {
 
     /** Step 2: validate the id_token against the platform's JWKS, the state, nonce and deployment. */
     async validateLaunch(idToken, state) {
-      const st = db.prepare('SELECT * FROM lti_states WHERE state = ?').get(state ?? '');
+      const st = await db.prepare('SELECT * FROM lti_states WHERE state = ?').get(state ?? '');
       if (!st || now() - st.created > STATE_TTL) throw Object.assign(new Error('invalid_state'), { status: 401 });
-      db.prepare('DELETE FROM lti_states WHERE state = ?').run(state);
+      await db.prepare('DELETE FROM lti_states WHERE state = ?').run(state);
       const platform = o.platforms.find((p) => p.id === st.platform_id);
       const verify = async (force) => jwtVerify(idToken, await jwks(platform, force), {
         issuer: platform.issuer, audience: platform.client_id, algorithms: ['RS256'], clockTolerance: 60,
@@ -96,8 +96,8 @@ export function createLti(o) {
       }
       if (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== platform.client_id) throw Object.assign(new Error('invalid_azp'), { status: 401 });
       if (payload.nonce !== st.nonce) throw Object.assign(new Error('invalid_nonce'), { status: 401 });
-      db.prepare('DELETE FROM lti_nonces WHERE used < ?').run(now() - 24 * 3600_000);
-      try { db.prepare('INSERT INTO lti_nonces (nonce, used) VALUES (?, ?)').run(payload.nonce, now()); }
+      await db.prepare('DELETE FROM lti_nonces WHERE used < ?').run(now() - 24 * 3600_000);
+      try { await db.prepare('INSERT INTO lti_nonces (nonce, used) VALUES (?, ?)').run(payload.nonce, now()); }
       catch { throw Object.assign(new Error('replayed_nonce'), { status: 401 }); }
       if (payload[CLAIM.version] !== '1.3.0') throw Object.assign(new Error('unsupported_version'), { status: 400 });
       const deploymentId = payload[CLAIM.deploymentId];

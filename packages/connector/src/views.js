@@ -26,7 +26,7 @@ export function interstitial({ words, origin, path, fragment, title, attribution
 <p class="words">${esc(words)}</p>
 <p>Course mode will show the same three words. If they don’t match, close it and tell your instructor.</p>
 <p><button id="go" class="primary" data-origin="${esc(origin)}" data-path="${esc(path)}" data-fragment="${esc(fragment)}">Continue to course mode</button></p>
-<p class="muted">Course mode opens in a new tab. It has no account and never learns your name; only your school can connect your work to you.</p>
+<p class="muted">Course mode opens in a new tab (if nothing opens, allow pop-ups for this page). It has no account and never learns your name; only your school can connect your work to you.</p>
 ${attribution ? `<p class="muted">${esc(attribution)}</p>` : ''}`, { scripts: ['launch.js'] });
 }
 

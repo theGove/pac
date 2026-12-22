@@ -10,7 +10,7 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | `@pacport/core` | Codes, HKDF derivation, code words, libsodium-compatible sealed boxes (noble), signed records, RFC 8785 canonical JSON, bundle manifest checks |
 | Test vectors v1 | Draft: normalization, derivation, canonical JSON, records, vendor results (valid, revoked, tampered), code words with a blocklist retry. All reproduced by `spec/crosscheck/check_vectors.py` with PyNaCl |
 | Word lists v1 | Draft: three disjoint lists of 1,024 words; the blocklist is empty so far |
-| `@pacport/connector` | LTI 1.3 launch and Deep Linking (readings and vendor assessments), codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, vendor results verified against the registry, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Node container adapter only |
+| `@pacport/connector` | LTI 1.3 launch and Deep Linking (readings and vendor assessments), codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, vendor results verified against the registry, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Adapters for a Node container (SQLite) and Cloudflare Workers (D1, Cron Trigger); the Workers one is tested with `wrangler dev` and a D1-shaped test database, not yet deployed |
 | `@pacport/client` | First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks, vendor assessments in a sandboxed frame (option A), progress and scores rebuilt from the feed, release manifest |
 | `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; a steward-signed list in place of the log; key validity by date; `pacport-registry` CLI |
 | `@pacport/vendor-sdk` | Verifies operator authorizations against the registry (kid, aud, expiry, replay), seals and signs results, returns them to the issuing operator |
@@ -88,8 +88,7 @@ Each of these needs a decision in the specification before v1; until then this i
 
 ## Not done yet
 
-- Cloudflare Workers adapter for the connector (D1, Cron Triggers, Queues). The code is one fetch-style handler,
-  but the database calls are synchronous `node:sqlite` and need an async layer first.
+- A deployed Workers connector, and Queues for large feeds (the Cron Trigger runs one sync at a time).
 - Edition prompt on course copy, retention schedule and purge, Postgres for large deployments.
 - The blocklist, and freezing word lists v1 and the schemas.
 - Conformance checks for connectors, clients and vendors (only operators so far).

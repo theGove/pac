@@ -60,7 +60,7 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
     const vendorPub = fromB64u(v.entry.public_key);
     if (!verifyRecord(rec, vendorPub)) throw new Error('bad_signature');
     const code = await codes.codeFor(e);
-    for (const { assessment } of assessmentPlacements.all(e.platform_id, e.context_id, rec.vendor_id)) {
+    for (const { assessment } of await assessmentPlacements.all(e.platform_id, e.context_id, rec.vendor_id)) {
       const k = await deriveAssessmentKeys(code, rec.vendor_id, assessment);
       try {
         const p = openRecord(rec, k.secret, vendorPub);
@@ -97,13 +97,13 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
       const entry = await operators.entry(operatorId);
       const entryKey = entry.auth_key?.public_key ? fromB64u(entry.auth_key.public_key) : null;
       const reg = registry ? await registry.load() : null;
-      const enrollments = db.prepare('SELECT * FROM enrollments WHERE operator_id = ?').all(operatorId);
+      const enrollments = await db.prepare('SELECT * FROM enrollments WHERE operator_id = ?').all(operatorId);
       const byLookup = new Map(enrollments.map((e) => [e.lookup_id, e]));
       const prefixes = [...new Set(enrollments.map((e) => e.lookup_id.slice(0, PREFIX_LENGTH)))].sort();
       const keyCache = new Map();
       const stats = { prefixes: prefixes.length, seen: 0, stored: 0, ignored: 0, failed: 0 };
       for (const prefix of prefixes) {
-        const since = state.get(operatorId, prefix)?.since ?? '0000-00-00';
+        const since = (await state.get(operatorId, prefix))?.since ?? '0000-00-00';
         let maxDate = since;
         let retryFrom = null; // a record that failed is fetched again next time
         for await (const rec of prefixRecords(entry.feed_endpoint, prefix, since)) {
@@ -116,15 +116,15 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
             if (!keyCache.has(e.id)) keyCache.set(e.id, await deriveProfile(await codes.codeFor(e)));
             const { type, payload } = rec.kind === 'assessment' ? await decodeAssessment(rec, e, reg)
               : decode(rec, keyCache.get(e.id), operatorKeyFor(rec, operatorId, reg, entryKey));
-            const r = insert.run(e.id, rec.lookup_id, rec.seq, rec.kind, type, JSON.stringify(payload), rec.date, today());
+            const r = await insert.run(e.id, rec.lookup_id, rec.seq, rec.kind, type, JSON.stringify(payload), rec.date, today());
             if (r.changes) stats.stored++;
           } catch (err) {
             stats.failed++;
             if (!retryFrom || rec.date < retryFrom) retryFrom = rec.date;
-            audit('system', 'feed_record_rejected', { operator: operatorId, enrollment: e.id, seq: rec.seq, reason: err.message });
+            await audit('system', 'feed_record_rejected', { operator: operatorId, enrollment: e.id, seq: rec.seq, reason: err.message });
           }
         }
-        setState.run(operatorId, prefix, retryFrom && retryFrom < maxDate ? retryFrom : maxDate);
+        await setState.run(operatorId, prefix, retryFrom && retryFrom < maxDate ? retryFrom : maxDate);
       }
       for (const k of keyCache.values()) { k.signSecret.fill(0); k.encSecret.fill(0); }
       return stats;

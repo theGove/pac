@@ -7,7 +7,7 @@
  *   ADMIN_PASSWORD  enables /admin
  *   PORT            default 8787
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { exportJWK, generateKeyPair } from 'jose';
@@ -15,6 +15,7 @@ import { loadWordLists } from '@pacport/core/wordlists';
 import { createConnector } from './app.js';
 import { importCodeKey } from './codes.js';
 import { serve } from './http.js';
+import { STATIC_FILES } from './static.js';
 
 const env = process.env;
 const dataDir = env.DATA_DIR ?? './data';
@@ -35,13 +36,9 @@ if (!existsSync(keyFile)) {
 }
 const toolKey = JSON.parse(readFileSync(keyFile, 'utf8'));
 
-const staticDir = new URL('../static/', import.meta.url);
-const TYPES = { js: 'text/javascript', css: 'text/css' };
-const staticFiles = Object.fromEntries(readdirSync(staticDir).map((f) => [f, { body: readFileSync(new URL(f, staticDir)), type: TYPES[f.split('.').pop()] ?? 'application/octet-stream' }]));
-
-const connector = createConnector({
+const connector = await createConnector({
   config, db: new DatabaseSync(join(dataDir, 'connector.sqlite')), codeKey, toolKey,
-  adminPassword: env.ADMIN_PASSWORD, wordLists: loadWordLists('v1'), staticFiles,
+  adminPassword: env.ADMIN_PASSWORD, wordLists: loadWordLists('v1'), staticFiles: STATIC_FILES,
 });
 const port = Number(env.PORT ?? 8787);
 await serve(connector.handle, port);

@@ -1,1 +1,0 @@
-document.getElementById('autopost').submit();

@@ -33,21 +33,21 @@ export function createGrades({ db, lti, platforms, audit }) {
     scoreFor,
     async postPending() {
       const stats = { posted: 0, unchanged: 0, failed: 0 };
-      for (const p of placements.all()) {
+      for (const p of await placements.all()) {
         const platform = platforms.find((x) => x.id === p.platform_id);
         if (!platform) continue;
-        for (const { subject } of subjects.all(p.platform_id, p.context_id)) {
-          const pct = scoreFor(p, resultsFor.all(p.platform_id, p.context_id, subject));
+        for (const { subject } of await subjects.all(p.platform_id, p.context_id)) {
+          const pct = scoreFor(p, await resultsFor.all(p.platform_id, p.context_id, subject));
           if (pct == null) continue;
           const score = Math.round((pct / 100) * p.score_maximum * 100) / 100;
-          if (last.get(p.id, subject)?.score === score) { stats.unchanged++; continue; }
+          if ((await last.get(p.id, subject))?.score === score) { stats.unchanged++; continue; }
           try {
             await lti.postScore(platform, p.lineitem_url, subject, score, p.score_maximum);
-            record.run(p.id, subject, score, new Date().toISOString());
+            await record.run(p.id, subject, score, new Date().toISOString());
             stats.posted++;
           } catch (e) {
             stats.failed++;
-            audit('system', 'grade_post_failed', { placement: p.id, reason: e.message });
+            await audit('system', 'grade_post_failed', { placement: p.id, reason: e.message });
           }
         }
       }

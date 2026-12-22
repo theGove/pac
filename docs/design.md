@@ -54,8 +54,9 @@ operator, a sample assessment vendor and the course-mode client, in Docker behin
 - **One crypto core, checked against libsodium.** Every component calls `@pacport/core`, built on the noble
   libraries rather than libsodium's WebAssembly (which Cloudflare Workers can't load and reviewers can't read). A
   separate Python script reproduces every test vector with PyNaCl, so the JavaScript matches libsodium byte for byte.
-- **One fetch-style handler per server.** The connector and dev operator are plain `Request → Response` functions
-  with a thin Node adapter, so a Workers adapter can be added without touching the logic.
+- **One fetch-style handler per server.** The connector and dev operator are plain `Request → Response` functions.
+  The connector has a Node adapter (SQLite) and a Cloudflare Workers adapter (D1); its database calls go through one
+  async interface, so the logic is the same on both.
 - **Egress is enforced in code.** All connector traffic goes through an allowlist built from configuration.
 - **The client is plain modules with no framework,** so an auditor reads only it and `@pacport/core`.
 - **One public repository** for the specification and the code, under `theGove` for now. Splitting them, and moving

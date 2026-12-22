@@ -1,7 +1,7 @@
 // Vendor assessment end to end, in one process: mock LMS, dev operator, sample vendor (option A
-// endpoints), a steward-signed registry, and the connector. Routed by host through egress control.
+// endpoints), a steward-signed registry, and the connector on a D1-shaped database. Routed by host
+// through egress control.
 import { describe, expect, it, beforeAll } from 'vitest';
-import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { SignJWT, exportJWK, generateKeyPair, decodeJwt } from 'jose';
 import * as core from '@pacport/core';
@@ -11,6 +11,7 @@ import { createVendor } from '@pacport/vendor-sdk';
 import { createConnector } from '../src/app.js';
 import { importCodeKey } from '../src/codes.js';
 import { bodyText } from '../src/feed.js';
+import { fakeD1 } from './fake-d1.js';
 import { createOperator } from '../../dev-operator/src/app.js';
 import { openStore } from '../../dev-operator/src/store.js';
 import { createVendorApp } from '../../dev-vendor/src/app.js';
@@ -70,14 +71,14 @@ beforeAll(async () => {
   const vendor = await createVendor({ vendorId: 'sample-vendor', secret: vendorKey.secret, registry: async () => registryView, fetch: baseFetch });
   vendorApp = createVendorApp({ vendor, assessments: vendorAssessments, staticFiles: { 'frame.html': st('frame.html'), 'frame.js': st('frame.js'), 'frame.css': st('frame.css') } });
   const { privateKey, publicKey } = await generateKeyPair('RS256', { modulusLength: 2048, extractable: true });
-  conn = createConnector({
+  conn = await createConnector({
     config: {
       public_url: CONN,
       platforms: [{ id: 'lms', issuer: ISS, client_id: CLIENT_ID, deployment_ids: [DEPLOY], auth_endpoint: `${LMS}/authorize`, token_endpoint: `${LMS}/token`, jwks_url: `${LMS}/jwks` }],
       operators: [{ id: 'dev-operator', registry_url: `${OPS}/operator.json` }],
       registry: { url: `${OPS}/registry/vendors`, steward_key: core.toB64u(steward.pub) },
     },
-    db: new DatabaseSync(':memory:'), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))),
+    db: fakeD1(), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))),
     toolKey: { privateJwk: { ...(await exportJWK(privateKey)), kid: 't1', alg: 'RS256' }, publicJwk: { ...(await exportJWK(publicKey)), kid: 't1', alg: 'RS256' } },
     adminPassword: 'pw', wordLists: loadWordLists('v1'), staticFiles: {}, baseFetch,
   });

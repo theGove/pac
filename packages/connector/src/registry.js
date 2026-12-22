@@ -16,7 +16,7 @@ export function createRegistry({ db, egress, config, now = () => new Date() }) {
   let view = null;
 
   async function load(maxAgeMs = 3600_000) {
-    const row = get.get();
+    const row = await get.get();
     if (!view && row) view = await openRegistry(JSON.parse(row.doc), stewardKey).catch(() => null);
     if (view && row && now().getTime() - new Date(row.fetched).getTime() < maxAgeMs) return view;
     try {
@@ -24,7 +24,7 @@ export function createRegistry({ db, egress, config, now = () => new Date() }) {
       if (!r.ok) throw new Error(`registry_unavailable_${r.status}`);
       const doc = await r.json();
       const fresh = await openRegistry(doc, stewardKey, { notBefore: row?.issued });
-      put.run(JSON.stringify(doc), fresh.issued, now().toISOString());
+      await put.run(JSON.stringify(doc), fresh.issued, now().toISOString());
       view = fresh;
     } catch (e) {
       if (!view) throw e;

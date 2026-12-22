@@ -29,6 +29,7 @@ published; do not deploy any of this with real students.
 | [packages/dev-vendor](packages/dev-vendor) | A sample assessment vendor for development and tests | Apache-2.0 |
 | [examples/books/pond-life](examples/books/pond-life) | A tiny sample book used in tests | CC BY 4.0 |
 | [deploy/container](deploy/container) | Docker Compose for a test deployment | Apache-2.0 |
+| [deploy/cloudflare](deploy/cloudflare) | The connector on Cloudflare Workers with D1 (example `wrangler` config) | Apache-2.0 |
 | [docs/](docs/) | [Design](docs/design.md), [implementation notes](docs/implementation-notes.md) and the [Canvas setup guide](docs/setup-canvas.md) | CC BY 4.0 |
 | [deploy/canvas-e2e](deploy/canvas-e2e) | Browser tests against a real Canvas (Playwright) | Apache-2.0 |
 

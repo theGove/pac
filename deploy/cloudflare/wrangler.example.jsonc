@@ -1,0 +1,39 @@
+// The university connector on Cloudflare Workers with D1. Copy to wrangler.jsonc next to this file, then:
+//   npx wrangler d1 create pacport-connector          (put the id below)
+//   node ../../packages/connector/scripts/make-tool-key.js | npx wrangler secret put TOOL_KEY
+//   npx wrangler secret put CODE_KEY                  (32 random bytes, base64url; keep a copy offline)
+//   npx wrangler secret put ADMIN_PASSWORD            (optional)
+//   npx wrangler deploy
+// The database tables are created on first request. Outbound requests go only to the hosts in the config.
+{
+  "name": "pacport-connector",
+  "main": "../../packages/connector/src/worker.js",
+  "compatibility_date": "2026-09-01",
+  // Egress refuses redirects (redirect: "error"), which Workers allows only with this flag.
+  "compatibility_flags": ["fetch_redirect_error"],
+  "rules": [
+    { "type": "Text", "globs": ["**/*.txt"], "fallthrough": false }
+  ],
+  "d1_databases": [{ "binding": "DB", "database_name": "pacport-connector", "database_id": "<id from wrangler d1 create>" }],
+  "triggers": { "crons": ["17 */6 * * *"] },
+  "observability": { "enabled": false },
+  "vars": {
+    "CONNECTOR_CONFIG": {
+      "public_url": "https://pacport.example.edu",
+      "platforms": [
+        {
+          "id": "canvas",
+          "issuer": "https://canvas.instructure.com",
+          "client_id": "<developer key client ID>",
+          "deployment_ids": ["<deployment ID>"],
+          "auth_endpoint": "https://canvas.example.edu/api/lti/authorize_redirect",
+          "token_endpoint": "https://canvas.example.edu/login/oauth2/token",
+          "jwks_url": "https://canvas.example.edu/api/lti/security/jwks"
+        }
+      ],
+      "operators": [{ "id": "dev-operator", "registry_url": "https://pac-operator.example.org/operator.json", "pinned_client_sha256": "<sha256>" }],
+      "registry": { "url": "https://pac-operator.example.org/registry/vendors", "steward_key": "<base64url>" },
+      "default_operator": "dev-operator"
+    }
+  }
+}

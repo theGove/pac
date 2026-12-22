@@ -11,6 +11,7 @@ import { createLti, isStaff, SCOPES } from './lti.js';
 import { createOperators } from './operators.js';
 import { createRegistry } from './registry.js';
 import { SCHEMA } from './schema.js';
+import { asyncDb } from './db.js';
 import { autoPost, errorPage, esc, interstitial, page, SECURITY_HEADERS } from './views.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -21,9 +22,10 @@ const SESSION_TTL = 3600_000;
  *   adminPassword?: string, wordLists: any, staticFiles: Record<string, { body: string|Uint8Array, type: string }>,
  *   baseFetch?: typeof fetch }} o
  */
-export function createConnector(o) {
-  const { config, db } = o;
-  db.exec(SCHEMA);
+export async function createConnector(o) {
+  const { config } = o;
+  const db = asyncDb(o.db);
+  await db.exec(SCHEMA);
   const publicUrl = config.public_url.replace(/\/$/, '');
   const hosts = new Set();
   for (const p of config.platforms) for (const u of [p.jwks_url, p.token_endpoint]) hosts.add(hostOf(u));
@@ -49,41 +51,41 @@ export function createConnector(o) {
       try { out[op.id] = await feed.syncOperator(op.id); } catch (e) { out[op.id] = { error: e.message }; }
     }
     out.grades = await grades.postPending().catch((e) => ({ error: e.message }));
-    audit(actor, 'sync', out);
+    await audit(actor, 'sync', out);
     return out;
   }
 
   // ---- sessions (instructor sessions travel in a form field; admin sessions in a first-party cookie)
-  function newSession(kind, fields = {}) {
+  async function newSession(kind, fields = {}) {
     const id = toB64u(randomBytes(24));
-    db.prepare('DELETE FROM sessions WHERE created < ?').run(Date.now() - SESSION_TTL);
-    db.prepare('INSERT INTO sessions (id, kind, platform_id, context_id, subject, created) VALUES (?, ?, ?, ?, ?, ?)')
+    await db.prepare('DELETE FROM sessions WHERE created < ?').run(Date.now() - SESSION_TTL);
+    await db.prepare('INSERT INTO sessions (id, kind, platform_id, context_id, subject, created) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, kind, fields.platformId ?? null, fields.contextId ?? null, fields.subject ?? null, Date.now());
     return id;
   }
-  const session = (id, kind) => {
-    const s = id && db.prepare('SELECT * FROM sessions WHERE id = ? AND kind = ?').get(id, kind);
+  const session = async (id, kind) => {
+    const s = id && await db.prepare('SELECT * FROM sessions WHERE id = ? AND kind = ?').get(id, kind);
     return s && Date.now() - s.created < SESSION_TTL ? s : null;
   };
   const cookie = (req, name) => req.headers.get('cookie')?.split(/;\s*/).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1);
   const form = async (req) => Object.fromEntries(new URLSearchParams(await req.text()));
 
   // ---- placements
-  function upsertPlacement(l) {
+  async function upsertPlacement(l) {
     const c = l.custom;
     const kind = c.pac_kind;
     if (kind !== 'reading' && kind !== 'assessment') return null;
     const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
     if (kind === 'reading' && !/^[a-z0-9-]+$/.test(c.pac_book ?? '')) return null;
     if (kind === 'assessment' && !(ID.test(c.pac_vendor ?? '') && ID.test(c.pac_assessment ?? ''))) return null;
-    db.prepare(`INSERT INTO placements (platform_id, deployment_id, context_id, resource_link_id, title, kind, book, edition, chapter, vendor, assessment, created)
+    await db.prepare(`INSERT INTO placements (platform_id, deployment_id, context_id, resource_link_id, title, kind, book, edition, chapter, vendor, assessment, created)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(platform_id, resource_link_id) DO UPDATE SET context_id = excluded.context_id, title = excluded.title`)
       .run(l.platform.id, l.deploymentId, l.contextId, l.resourceLink.id, l.resourceLink.title ?? null, kind, c.pac_book ?? null, c.pac_edition ?? null,
         c.pac_chapter ? Number(c.pac_chapter) : null, c.pac_vendor ?? null, c.pac_assessment ?? null, today());
-    const p = db.prepare('SELECT * FROM placements WHERE platform_id = ? AND resource_link_id = ?').get(l.platform.id, l.resourceLink.id);
+    const p = await db.prepare('SELECT * FROM placements WHERE platform_id = ? AND resource_link_id = ?').get(l.platform.id, l.resourceLink.id);
     if (l.ags?.lineitem && l.ags.scope?.includes(SCOPES.score))
-      db.prepare(`INSERT INTO line_items (placement_id, lineitem_url, score_maximum) VALUES (?, ?, 100)
+      await db.prepare(`INSERT INTO line_items (placement_id, lineitem_url, score_maximum) VALUES (?, ?, 100)
         ON CONFLICT(placement_id) DO UPDATE SET lineitem_url = excluded.lineitem_url`).run(p.id, l.ags.lineitem);
     return p;
   }
@@ -94,7 +96,7 @@ export function createConnector(o) {
     const entry = await operators.entry(operatorId);
     const client = await operators.clientStatus(operatorId).catch(() => ({ ok: false, sha256: null }));
     if (!client.ok) {
-      audit('system', 'client_pin_mismatch', { operator: operatorId, sha256: client.sha256 ?? null });
+      await audit('system', 'client_pin_mismatch', { operator: operatorId, sha256: client.sha256 ?? null });
       return errorPage('Course mode is unavailable right now because its software did not match the version your school approved. Please tell your instructor.', 503);
     }
     const { code } = await codes.findOrIssue({ platformId: l.platform.id, deploymentId: l.deploymentId, contextId: l.contextId, subject: l.subject, operatorId });
@@ -109,12 +111,12 @@ export function createConnector(o) {
     return interstitial({ words: phrase(cw.words), origin, path: `/book/${p.book}`, fragment: frag.toString(), title: p.title });
   }
 
-  function staffView(l, p) {
-    const sid = newSession('staff', { platformId: l.platform.id, contextId: l.contextId, subject: l.subject });
-    const enrolled = db.prepare('SELECT COUNT(*) n FROM enrollments WHERE platform_id = ? AND context_id = ? AND retired_on IS NULL').get(l.platform.id, l.contextId).n;
-    const all = db.prepare(`SELECT r.type, r.payload FROM results r JOIN enrollments e ON e.id = r.enrollment_id WHERE e.platform_id = ? AND e.context_id = ?`).all(l.platform.id, l.contextId)
+  async function staffView(l, p) {
+    const sid = await newSession('staff', { platformId: l.platform.id, contextId: l.contextId, subject: l.subject });
+    const enrolled = (await db.prepare('SELECT COUNT(*) n FROM enrollments WHERE platform_id = ? AND context_id = ? AND retired_on IS NULL').get(l.platform.id, l.contextId)).n;
+    const all = (await db.prepare(`SELECT r.type, r.payload FROM results r JOIN enrollments e ON e.id = r.enrollment_id WHERE e.platform_id = ? AND e.context_id = ?`).all(l.platform.id, l.contextId))
       .map((r) => JSON.parse(r.payload));
-    const li = db.prepare('SELECT * FROM line_items WHERE placement_id = ?').get(p.id);
+    const li = await db.prepare('SELECT * FROM line_items WHERE placement_id = ?').get(p.id);
     const sync = `<form method="post" action="/staff/sync"><input type="hidden" name="session" value="${sid}"><button class="primary">Sync results now</button></form>`;
     if (p.kind === 'assessment') {
       const results = all.filter((x) => x.type === 'assessment_result' && x.vendor_id === p.vendor && x.assessment_id === p.assessment && x.max_score > 0);
@@ -144,8 +146,8 @@ ${sync}
   async function deepLinkPicker(l) {
     const settings = l.deepLinking;
     const id = toB64u(randomBytes(24));
-    db.prepare('DELETE FROM deep_link_sessions WHERE created < ?').run(Date.now() - SESSION_TTL);
-    db.prepare(`INSERT INTO deep_link_sessions (id, platform_id, deployment_id, context_id, return_url, data, accept_line_item, created)
+    await db.prepare('DELETE FROM deep_link_sessions WHERE created < ?').run(Date.now() - SESSION_TTL);
+    await db.prepare(`INSERT INTO deep_link_sessions (id, platform_id, deployment_id, context_id, return_url, data, accept_line_item, created)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, l.platform.id, l.deploymentId, l.contextId ?? null, settings.deep_link_return_url, settings.data ?? null,
       settings.accept_lineitem === false ? 0 : 1, Date.now());
     const cat = await operators.catalog(operatorFor());
@@ -167,9 +169,9 @@ ${cat.assessments.map((a) => `<label><input type="${type}" name="item" value="${
 
   async function deepLinkSubmit(req) {
     const f = new URLSearchParams(await req.text());
-    const s = db.prepare('SELECT * FROM deep_link_sessions WHERE id = ?').get(f.get('dl') ?? '');
+    const s = await db.prepare('SELECT * FROM deep_link_sessions WHERE id = ?').get(f.get('dl') ?? '');
     if (!s || Date.now() - s.created > SESSION_TTL) return errorPage('This page has expired. Please start again from your course.', 401);
-    db.prepare('DELETE FROM deep_link_sessions WHERE id = ?').run(s.id);
+    await db.prepare('DELETE FROM deep_link_sessions WHERE id = ?').run(s.id);
     const platform = config.platforms.find((p) => p.id === s.platform_id);
     const cat = await operators.catalog(operatorFor());
     const graded = f.get('graded') === '1' && s.accept_line_item;
@@ -195,7 +197,7 @@ ${cat.assessments.map((a) => `<label><input type="${type}" name="item" value="${
       };
     }).filter(Boolean);
     const jwt = await lti.deepLinkResponse(platform, s.deployment_id, s.data, items);
-    audit('staff', 'deep_link', { platform: s.platform_id, context: s.context_id, items: items.map((i) => i.custom) });
+    await audit('staff', 'deep_link', { platform: s.platform_id, context: s.context_id, items: items.map((i) => i.custom) });
     return autoPost(s.return_url, { JWT: jwt });
   }
 
@@ -215,8 +217,8 @@ ${cat.assessments.map((a) => `<label><input type="${type}" name="item" value="${
       ops.push(`<tr><td>${esc(op.id)}</td><td>${esc(entry?.course_mode_origin ?? '')}</td><td>${st.error ? `<span class="bad">${esc(st.error)}</span>`
         : st.ok ? `<span class="ok">ok</span>${st.pinned ? ' (pinned)' : ' <span class="bad">(not pinned)</span>'}` : '<span class="bad">does not match pin</span>'}<br><code>${esc(st.sha256 ?? '')}</code></td></tr>`);
     }
-    const ctx = db.prepare(`SELECT platform_id, context_id, COUNT(*) n, SUM(retired_on IS NULL) active FROM enrollments GROUP BY platform_id, context_id`).all();
-    const lastSync = db.prepare(`SELECT at, detail FROM audit_log WHERE action = 'sync' ORDER BY id DESC LIMIT 1`).get();
+    const ctx = await db.prepare(`SELECT platform_id, context_id, COUNT(*) n, SUM(retired_on IS NULL) active FROM enrollments GROUP BY platform_id, context_id`).all();
+    const lastSync = await db.prepare(`SELECT at, detail FROM audit_log WHERE action = 'sync' ORDER BY id DESC LIMIT 1`).get();
     return adminPage('PAC connector', `<h1>PAC connector</h1>
 <h2>Operators</h2><table><tr><th>Operator</th><th>Course mode</th><th>Client release</th></tr>${ops.join('')}</table>
 <h2>Courses</h2><table><tr><th>Platform</th><th>Course context</th><th>Codes</th></tr>
@@ -225,10 +227,10 @@ ${ctx.map((c) => `<tr><td>${esc(c.platform_id)}</td><td><a href="/admin/context?
 <form method="post" action="/admin/sync"><button class="primary">Sync now</button></form>
 <h2>Outbound hosts allowed</h2><p>${egress.hosts().map((h) => `<code>${esc(h)}</code>`).join(' ')}</p>`);
   }
-  function adminContext(platformId, contextId, actor) {
-    const rows = db.prepare(`SELECT e.*, (SELECT COUNT(*) FROM results r WHERE r.enrollment_id = e.id AND r.kind != 'profile') results
+  async function adminContext(platformId, contextId, actor) {
+    const rows = await db.prepare(`SELECT e.*, (SELECT COUNT(*) FROM results r WHERE r.enrollment_id = e.id AND r.kind != 'profile') results
       FROM enrollments e WHERE platform_id = ? AND context_id = ? ORDER BY subject, id`).all(platformId, contextId);
-    audit(actor, 'read_mapping', { platform: platformId, context: contextId, rows: rows.length });
+    await audit(actor, 'read_mapping', { platform: platformId, context: contextId, rows: rows.length });
     return adminPage('Course codes', `<h1>Course ${esc(contextId)}</h1>
 <p class="muted">Reading this page is recorded in the audit log, because it links LMS users to their codes.</p>
 <table><tr><th>LMS user (subject)</th><th>Lookup ID</th><th>Issued</th><th>Status</th><th>Results</th><th></th></tr>
@@ -236,11 +238,11 @@ ${rows.map((r) => `<tr><td><code>${esc(r.subject)}</code></td><td><code>${esc(r.
 <td>${r.retired_on ? `rotated ${esc(r.retired_on)}` : 'active'}</td><td><a href="/admin/student?enrollment=${r.id}">${r.results}</a></td>
 <td>${r.retired_on ? '' : `<form method="post" action="/admin/rotate"><input type="hidden" name="enrollment" value="${r.id}"><button>Rotate code</button></form>`}</td></tr>`).join('')}</table>`);
   }
-  function adminStudent(enrollmentId, actor) {
-    const e = db.prepare('SELECT * FROM enrollments WHERE id = ?').get(enrollmentId);
+  async function adminStudent(enrollmentId, actor) {
+    const e = await db.prepare('SELECT * FROM enrollments WHERE id = ?').get(enrollmentId);
     if (!e) return errorPage('No such enrollment', 404);
-    const rows = db.prepare(`SELECT * FROM results WHERE enrollment_id = ? ORDER BY seq`).all(enrollmentId);
-    audit(actor, 'inspect_results', { enrollment: e.id });
+    const rows = await db.prepare(`SELECT * FROM results WHERE enrollment_id = ? ORDER BY seq`).all(enrollmentId);
+    await audit(actor, 'inspect_results', { enrollment: e.id });
     return adminPage('Student record', `<h1>Record for <code>${esc(e.subject)}</code></h1>
 <p class="muted">For inspection and amendment requests. This read is recorded in the audit log.</p>
 <table><tr><th>#</th><th>Date</th><th>Type</th><th>Content</th></tr>
@@ -264,7 +266,7 @@ ${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(
         if (path === '/lti/config.json') return Response.json(canvasConfig(publicUrl, o.toolKey.publicJwk));
         if (path === '/lti/login') {
           const params = req.method === 'POST' ? await form(req) : Object.fromEntries(url.searchParams);
-          const r = lti.loginRedirect(params);
+          const r = await lti.loginRedirect(params);
           if (r.error) return errorPage('This learning system is not registered with the connector.', 400);
           return new Response(null, { status: 302, headers: { location: r.redirect, ...SECURITY_HEADERS } });
         }
@@ -274,18 +276,18 @@ ${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(
           const l = await lti.validateLaunch(f.id_token, f.state);
           if (l.messageType === 'LtiDeepLinkingRequest') {
             if (!isStaff(l.roles)) return errorPage('Only instructors can add readings and assessments.', 403);
-            return deepLinkPicker(l);
+            return await deepLinkPicker(l);
           }
           if (l.messageType !== 'LtiResourceLinkRequest') return errorPage('Unsupported launch.', 400);
           if (!l.contextId) return errorPage('PAC readings and assessments must be launched from a course.', 400);
-          const p = upsertPlacement(l);
+          const p = await upsertPlacement(l);
           if (!p) return errorPage('This link is not a PAC placement.', 400);
-          return isStaff(l.roles) ? staffView(l, p) : await studentLaunch(l, p);
+          return isStaff(l.roles) ? await staffView(l, p) : await studentLaunch(l, p);
         }
-        if (path === '/lti/deeplink/submit' && req.method === 'POST') return deepLinkSubmit(req);
+        if (path === '/lti/deeplink/submit' && req.method === 'POST') return await deepLinkSubmit(req);
         if (path === '/staff/sync' && req.method === 'POST') {
           const f = await form(req);
-          const s = session(f.session, 'staff');
+          const s = await session(f.session, 'staff');
           if (!s) return errorPage('This page has expired. Please open the reading again from your course.', 401);
           const r = await syncAll(`staff:${s.platform_id}:${s.subject}`);
           return page('Sync complete', `<h1>Sync complete</h1><pre>${esc(JSON.stringify(r, null, 1))}</pre><p class="muted">Open the item again from your course to see updated totals.</p>`);
@@ -294,25 +296,25 @@ ${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(
         if (path === '/admin/login' && req.method === 'POST') {
           const f = await form(req);
           if (!o.adminPassword || !timingSafeEqual(f.password ?? '', o.adminPassword)) return page('Sign in', loginForm('Wrong password.'), { status: 401 });
-          const id = newSession('admin');
-          audit('admin', 'sign_in', null);
+          const id = await newSession('admin');
+          await audit('admin', 'sign_in', null);
           return new Response(null, { status: 303, headers: { location: '/admin', 'set-cookie': `pac_admin=${id}; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=3600`, ...SECURITY_HEADERS } });
         }
         if (path.startsWith('/admin')) {
-          if (!adminGuard(req)) return page('Sign in', loginForm(o.adminPassword ? '' : 'Admin sign-in is off: set ADMIN_PASSWORD.'), { status: 401 });
-          if (path === '/admin') return adminOverview();
+          if (!(await adminGuard(req))) return page('Sign in', loginForm(o.adminPassword ? '' : 'Admin sign-in is off: set ADMIN_PASSWORD.'), { status: 401 });
+          if (path === '/admin') return await adminOverview();
           if (path === '/admin/sync' && req.method === 'POST') { await syncAll('admin'); return new Response(null, { status: 303, headers: { location: '/admin' } }); }
-          if (path === '/admin/context') return adminContext(url.searchParams.get('platform'), url.searchParams.get('context'), 'admin');
-          if (path === '/admin/student') return adminStudent(Number(url.searchParams.get('enrollment')), 'admin');
+          if (path === '/admin/context') return await adminContext(url.searchParams.get('platform'), url.searchParams.get('context'), 'admin');
+          if (path === '/admin/student') return await adminStudent(Number(url.searchParams.get('enrollment')), 'admin');
           if (path === '/admin/rotate' && req.method === 'POST') {
             const f = await form(req);
-            const e = db.prepare('SELECT * FROM enrollments WHERE id = ?').get(Number(f.enrollment));
+            const e = await db.prepare('SELECT * FROM enrollments WHERE id = ?').get(Number(f.enrollment));
             await codes.rotate(Number(f.enrollment));
-            audit('admin', 'rotate_code', { enrollment: Number(f.enrollment) });
+            await audit('admin', 'rotate_code', { enrollment: Number(f.enrollment) });
             return new Response(null, { status: 303, headers: { location: `/admin/context?platform=${encodeURIComponent(e.platform_id)}&context=${encodeURIComponent(e.context_id)}` } });
           }
           if (path === '/admin/audit') {
-            const rows = db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all();
+            const rows = await db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all();
             return adminPage('Audit log', `<h1>Audit log</h1><table><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr>
 ${rows.map((r) => `<tr><td>${esc(r.at)}</td><td>${esc(r.actor)}</td><td>${esc(r.action)}</td><td><code>${esc(r.detail ?? '')}</code></td></tr>`).join('')}</table>`);
           }

@@ -86,7 +86,7 @@ beforeAll(async () => {
     db: new DatabaseSync(':memory:'), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))), toolKey,
     adminPassword: 'pw', wordLists: loadWordLists('v1'), staticFiles: {}, baseFetch,
   });
-  conn = createConnector({
+  conn = await createConnector({
     config: {
       public_url: CONN,
       platforms: [{ id: 'lms', issuer: ISS, client_id: CLIENT_ID, deployment_ids: [DEPLOY], auth_endpoint: `${LMS}/authorize`, token_endpoint: `${LMS}/token`, jwks_url: `${LMS}/jwks` }],

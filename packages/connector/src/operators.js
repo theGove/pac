@@ -22,11 +22,11 @@ export function createOperators({ db, egress, configured, now = () => new Date()
       const entry = await r.json();
       if (entry.operator_id !== id) throw new Error('registry_mismatch');
       for (const u of [entry.feed_endpoint, entry.catalog_url, entry.client_manifest_url]) if (u) egress.allow(hostOf(u));
-      put.run(id, JSON.stringify(entry), now().toISOString());
+      await put.run(id, JSON.stringify(entry), now().toISOString());
       return entry;
     },
     async entry(id, maxAgeMs = 3600_000) {
-      const row = get.get(id);
+      const row = await get.get(id);
       if (row && now().getTime() - new Date(row.fetched).getTime() < maxAgeMs) {
         const e = JSON.parse(row.entry);
         for (const u of [e.feed_endpoint, e.catalog_url, e.client_manifest_url]) if (u) egress.allow(hostOf(u));
@@ -42,7 +42,7 @@ export function createOperators({ db, egress, configured, now = () => new Date()
       const cfg = configured.find((c) => c.id === id);
       const e = await api.entry(id);
       if (!e.client_manifest_url) return { ok: !cfg.pinned_client_sha256, sha256: null, pinned: cfg.pinned_client_sha256 ?? null };
-      const row = get.get(id);
+      const row = await get.get(id);
       let hash = row?.client_manifest_sha256;
       const stale = !hash || !row.client_checked || now().getTime() - new Date(row.client_checked).getTime() > 15 * 60_000;
       // A cached hash that disagrees with the pin is re-checked before refusing, so a new release
@@ -51,7 +51,7 @@ export function createOperators({ db, egress, configured, now = () => new Date()
         const r = await egress(e.client_manifest_url);
         if (!r.ok) throw new Error('client_manifest_unavailable');
         hash = toHex(await sha256(new Uint8Array(await r.arrayBuffer())));
-        setClient.run(hash, now().toISOString(), id);
+        await setClient.run(hash, now().toISOString(), id);
       }
       return { ok: !cfg.pinned_client_sha256 || cfg.pinned_client_sha256 === hash, sha256: hash, pinned: cfg.pinned_client_sha256 ?? null };
     },
