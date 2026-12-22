@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/registry-entry.json",
+  "title": "PAC registry entry: { entry, subject_sig, steward_sig }",
+  "type": "object",
+  "required": [
+    "entry",
+    "steward_sig"
+  ],
+  "properties": {
+    "subject_sig": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "steward_sig": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "entry": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "public_key",
+        "key_id",
+        "valid_from"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "vendor_key",
+            "operator",
+            "publisher_key",
+            "revocation"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "public_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "key_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "valid_from": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "vendor_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string",
+          "pattern": "^https://[^\\s/]+(/\\S*)?$"
+        },
+        "item_api_url": {
+          "type": "string",
+          "pattern": "^https://[^\\s/]+(/\\S*)?$"
+        },
+        "ohttp_config_url": {
+          "type": "string",
+          "pattern": "^https://[^\\s/]+(/\\S*)?$"
+        },
+        "operator_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "course_mode_origin": {
+          "type": "string",
+          "pattern": "^https://[^\\s/]+(/\\S*)?$"
+        },
+        "feed_endpoint": {
+          "type": "string",
+          "pattern": "^https://[^\\s/]+(/\\S*)?$"
+        },
+        "client_manifest_url": {
+          "type": "string",
+          "pattern": "^https://[^\\s/]+(/\\S*)?$"
+        },
+        "catalog_url": {
+          "type": "string",
+          "pattern": "^https://[^\\s/]+(/\\S*)?$"
+        },
+        "publisher_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "revoked_key_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "revoked_from": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "vendor_key"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "vendor_id",
+              "name",
+              "origin"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "operator"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "operator_id",
+              "name",
+              "course_mode_origin",
+              "feed_endpoint"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "publisher_key"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "publisher_id",
+              "name"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "revocation"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "revoked_key_id",
+              "revoked_from",
+              "reason"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "if": {
+    "properties": {
+      "entry": {
+        "properties": {
+          "type": {
+            "not": {
+              "const": "revocation"
+            }
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "subject_sig"
+    ]
+  }
+}

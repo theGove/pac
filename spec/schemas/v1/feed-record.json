@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/feed-record.json",
+  "title": "PAC feed record: one line of a prefix or snapshot part",
+  "type": "object",
+  "required": [
+    "lookup_id",
+    "seq",
+    "kind",
+    "date"
+  ],
+  "properties": {
+    "lookup_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "kind": {
+      "enum": [
+        "profile",
+        "event",
+        "check",
+        "assessment"
+      ]
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "ciphertext": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "sign_pub": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "enc_pub": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "signer_key_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "vendor_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "vendor_key_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "profile"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "sign_pub",
+          "enc_pub"
+        ],
+        "not": {
+          "required": [
+            "ciphertext"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "ciphertext",
+          "signature"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "assessment"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "vendor_id",
+          "vendor_key_id"
+        ]
+      }
+    }
+  ]
+}

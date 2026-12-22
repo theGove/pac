@@ -287,7 +287,7 @@ ${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(
           const s = session(f.session, 'staff');
           if (!s) return errorPage('This page has expired. Please open the reading again from your course.', 401);
           const r = await syncAll(`staff:${s.platform_id}:${s.subject}`);
-          return page('Sync complete', `<h1>Sync complete</h1><pre>${esc(JSON.stringify(r, null, 1))}</pre><p class="muted">Open the reading again from your course to see updated totals.</p>`);
+          return page('Sync complete', `<h1>Sync complete</h1><pre>${esc(JSON.stringify(r, null, 1))}</pre><p class="muted">Open the item again from your course to see updated totals.</p>`);
         }
         // admin
         if (path === '/admin/login' && req.method === 'POST') {

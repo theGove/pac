@@ -1,0 +1,10 @@
+{
+  "name": "@pacport/conformance",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "PAC conformance suite v1 (draft): JSON Schema checks and black-box checks of an operator API",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.js", "./schemas": "./src/schemas.js" },
+  "bin": { "pacport-conformance": "./bin/pacport-conformance.js" },
+  "dependencies": { "@pacport/core": "0.1.0", "ajv": "8.20.0" }
+}

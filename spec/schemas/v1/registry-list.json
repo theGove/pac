@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/registry-list.json",
+  "title": "PAC steward-signed registry list (stands in for the log until it exists)",
+  "type": "object",
+  "required": [
+    "list",
+    "key_id",
+    "signature"
+  ],
+  "properties": {
+    "key_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "list": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "issued",
+        "entries"
+      ],
+      "properties": {
+        "format": {
+          "const": "pac-registry-list/1"
+        },
+        "issued": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "registry-entry.json"
+          }
+        }
+      }
+    }
+  }
+}

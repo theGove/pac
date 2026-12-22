@@ -14,6 +14,8 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | `@pacport/client` | First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks, vendor assessments in a sandboxed frame (option A), progress and scores rebuilt from the feed, release manifest |
 | `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; a steward-signed list in place of the log; key validity by date; `pacport-registry` CLI |
 | `@pacport/vendor-sdk` | Verifies operator authorizations against the registry (kid, aud, expiry, replay), seals and signs results, returns them to the issuing operator |
+| JSON Schemas v1 | Draft, in `spec/schemas/v1`: record plaintexts, feed records, authorization claims, result returns, registry entries and list, snapshot index, client release and bundle manifests |
+| `@pacport/conformance` | Draft suite v1: schema validation, and 28 black-box checks of an operator API (`pacport-conformance operator <url>`), run in CI against the dev operator and passing against the test deployment |
 | `dev-vendor` | A sample vendor: the option A frame page, item and answer endpoints, scoring in memory. For development only |
 | `@pacport/publisher` | `build`, `keygen` (dev only), `sign`, `verify`, `diff`; accessibility checks before signing |
 | `dev-operator` | Profiles, events, checks scored in memory, vendor authorizations and return handles, `POST /results`, prefix feed, signed snapshots, catalog, registry mirror, bundle mirror. For development only |
@@ -42,7 +44,8 @@ Each of these needs a decision in the specification before v1; until then this i
 7. **Progress on a new device.** The client downloads its own 3-character prefix bucket and decrypts its records
    locally, so the operator never sees a request for one lookup ID.
 8. **Record fields.** `check_result` carries `check_id`, `book`, `chapter`, `score`, `max_score`, `item_results`,
-   `date`. `assessment_result` carries `max_score` too. The JSON Schemas are still to be written.
+   `date`. `assessment_result` carries `max_score` too. `section_complete` carries `book`, `chapter` and `section`
+   (a string such as `"3.2"`). The draft JSON Schemas in `spec/schemas/v1` pin these down.
 9. **Operator entries before the registry log.** Until the steward's log exists, each operator publishes
    `operator.json` (`operator_id`, `course_mode_origin`, `feed_endpoint`, `catalog_url`, `client_manifest_url`,
    `auth_key`). `catalog_url` is not yet in the specification's operator entry.
@@ -88,10 +91,11 @@ Each of these needs a decision in the specification before v1; until then this i
 - Cloudflare Workers adapter for the connector (D1, Cron Triggers, Queues). The code is one fetch-style handler,
   but the database calls are synchronous `node:sqlite` and need an async layer first.
 - Edition prompt on course copy, retention schedule and purge, Postgres for large deployments.
-- JSON Schemas, the blocklist, and freezing word lists v1.
+- The blocklist, and freezing word lists v1 and the schemas.
+- Conformance checks for connectors, clients and vendors (only operators so far).
 - The registry as a C2SP `tlog-tiles` log with checkpoints and consistency proofs (the signed list stands in);
   publisher keys from the registry in the client (still a build-time list); operator entries from the registry in
   the connector (still each operator's `operator.json`, though record signatures are checked against the registry).
-- Option C (item API over OHTTP), conformance suite, reproducible build checks in CI, phase 2 blind tokens, the
+- Option C (item API over OHTTP), reproducible build checks in CI, phase 2 blind tokens, the
   student hub extension.
 - `tsc --checkJs` type checking in CI.
