@@ -12,6 +12,6 @@ cd "$(dirname "$0")"
 rm -rf shots
 HOSTS=""; for h in ${ADD_HOSTS:-}; do HOSTS="$HOSTS --add-host $h:127.0.0.1"; done
 docker run --rm --user "$(id -u):$(id -g)" --network host $HOSTS -e HOME=/tmp \
-  -e CANVAS_URL -e CONNECTOR_URL -e COURSE_ID -e INSTRUCTOR_LOGIN -e STUDENT_LOGIN \
+  -e CANVAS_URL -e CONNECTOR_URL -e COURSE_ID -e INSTRUCTOR_LOGIN -e STUDENT_LOGIN -e SYNC \
   -v "$PWD:/work" -v "$ADMIN_FILE:/secrets/canvas-admin.txt:ro" -v "$STUDENTS_FILE:/secrets/students.txt:ro" \
   -w /work mcr.microsoft.com/playwright:v1.66.1-noble node "$@"
