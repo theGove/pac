@@ -254,4 +254,4 @@ if (deviceMode.get() === 'shared') {
   reset();
 }
 
-start().catch(() => fail(S.offline));
+start().catch((e) => { console.error('pac:', e?.code ?? e?.name ?? 'error', e?.code ? '' : String(e?.message ?? '').slice(0, 120)); fail(S.offline); });
