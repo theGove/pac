@@ -6,5 +6,5 @@
   "description": "A minimal PAC operator for development and integration tests. Not a production operator.",
   "license": "Apache-2.0",
   "main": "./src/server.js",
-  "dependencies": { "@pacport/core": "0.1.0" }
+  "dependencies": { "@pacport/core": "0.1.0", "@pacport/registry": "0.1.0" }
 }

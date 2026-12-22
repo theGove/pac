@@ -9,6 +9,7 @@ import { createFeed } from './feed.js';
 import { createGrades } from './grades.js';
 import { createLti, isStaff, SCOPES } from './lti.js';
 import { createOperators } from './operators.js';
+import { createRegistry } from './registry.js';
 import { SCHEMA } from './schema.js';
 import { autoPost, errorPage, esc, interstitial, page, SECURITY_HEADERS } from './views.js';
 
@@ -28,7 +29,7 @@ export function createConnector(o) {
   for (const p of config.platforms) for (const u of [p.jwks_url, p.token_endpoint]) hosts.add(hostOf(u));
   for (const p of config.platforms) for (const h of p.ags_hosts ?? [hostOf(p.token_endpoint)]) hosts.add(h);
   for (const op of config.operators) hosts.add(hostOf(op.registry_url));
-  if (config.registry_url) hosts.add(hostOf(config.registry_url));
+  if (config.registry?.url) hosts.add(hostOf(config.registry.url));
   const egress = createEgress(hosts, o.baseFetch);
   if (config.allow_http_egress) egress.allowHttp = true;
 
@@ -37,7 +38,8 @@ export function createConnector(o) {
   const codes = createCodes(db, o.codeKey, today);
   const lti = createLti({ db, egress, platforms: config.platforms, publicUrl, toolKey: o.toolKey });
   const operators = createOperators({ db, egress, configured: config.operators });
-  const feed = createFeed({ db, egress, codes, operators, audit, today });
+  const registry = createRegistry({ db, egress, config: config.registry });
+  const feed = createFeed({ db, egress, codes, operators, registry, audit, today });
   const grades = createGrades({ db, lti, platforms: config.platforms, audit });
   const operatorFor = () => config.default_operator ?? config.operators[0].id;
 
@@ -71,6 +73,9 @@ export function createConnector(o) {
     const c = l.custom;
     const kind = c.pac_kind;
     if (kind !== 'reading' && kind !== 'assessment') return null;
+    const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+    if (kind === 'reading' && !/^[a-z0-9-]+$/.test(c.pac_book ?? '')) return null;
+    if (kind === 'assessment' && !(ID.test(c.pac_vendor ?? '') && ID.test(c.pac_assessment ?? ''))) return null;
     db.prepare(`INSERT INTO placements (platform_id, deployment_id, context_id, resource_link_id, title, kind, book, edition, chapter, vendor, assessment, created)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(platform_id, resource_link_id) DO UPDATE SET context_id = excluded.context_id, title = excluded.title`)
@@ -85,7 +90,6 @@ export function createConnector(o) {
 
   // ---- launches
   async function studentLaunch(l, p) {
-    if (p.kind !== 'reading') return errorPage('Assessments are not available in this version yet.', 501);
     const operatorId = operatorFor();
     const entry = await operators.entry(operatorId);
     const client = await operators.clientStatus(operatorId).catch(() => ({ ok: false }));
@@ -95,27 +99,45 @@ export function createConnector(o) {
     }
     const { code } = await codes.findOrIssue({ platformId: l.platform.id, deploymentId: l.deploymentId, contextId: l.contextId, subject: l.subject, operatorId });
     const cw = await codeWords(code, o.wordLists);
+    const origin = entry.course_mode_origin.replace(/\/$/, '');
+    if (p.kind === 'assessment') {
+      const frag = new URLSearchParams({ c: formatCode(code) });
+      return interstitial({ words: phrase(cw.words), origin, path: `/assessment/${p.vendor}/${p.assessment}`, fragment: frag.toString(), title: p.title });
+    }
     const frag = new URLSearchParams({ c: formatCode(code), e: p.edition ?? '' });
     if (p.chapter) frag.set('ch', String(p.chapter));
-    return interstitial({ words: phrase(cw.words), origin: entry.course_mode_origin.replace(/\/$/, ''), path: `/book/${p.book}`, fragment: frag.toString(), title: p.title });
+    return interstitial({ words: phrase(cw.words), origin, path: `/book/${p.book}`, fragment: frag.toString(), title: p.title });
   }
 
   function staffView(l, p) {
     const sid = newSession('staff', { platformId: l.platform.id, contextId: l.contextId, subject: l.subject });
     const enrolled = db.prepare('SELECT COUNT(*) n FROM enrollments WHERE platform_id = ? AND context_id = ? AND retired_on IS NULL').get(l.platform.id, l.contextId).n;
-    const rows = db.prepare(`SELECT r.type, r.payload FROM results r JOIN enrollments e ON e.id = r.enrollment_id WHERE e.platform_id = ? AND e.context_id = ?`).all(l.platform.id, l.contextId)
-      .map((r) => JSON.parse(r.payload)).filter((x) => x.book === p.book && (p.chapter == null || x.chapter === p.chapter));
+    const all = db.prepare(`SELECT r.type, r.payload FROM results r JOIN enrollments e ON e.id = r.enrollment_id WHERE e.platform_id = ? AND e.context_id = ?`).all(l.platform.id, l.contextId)
+      .map((r) => JSON.parse(r.payload));
+    const li = db.prepare('SELECT * FROM line_items WHERE placement_id = ?').get(p.id);
+    const sync = `<form method="post" action="/staff/sync"><input type="hidden" name="session" value="${sid}"><button class="primary">Sync results now</button></form>`;
+    if (p.kind === 'assessment') {
+      const results = all.filter((x) => x.type === 'assessment_result' && x.vendor_id === p.vendor && x.assessment_id === p.assessment && x.max_score > 0);
+      const avg = results.length ? Math.round((results.reduce((s, c) => s + c.score / c.max_score, 0) / results.length) * 100) : null;
+      return page('PAC assessment', `<h1>${esc(p.title ?? 'PAC assessment')}</h1>
+<p>Assessment ${esc(p.assessment)} from ${esc(p.vendor)}.</p>
+<table><tr><th>Students with a code in this course</th><td>${enrolled}</td></tr>
+<tr><th>Results received</th><td>${results.length}${avg != null ? ` (average ${avg}%)` : ''}</td></tr>
+<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync.' : 'Not graded.'}</td></tr></table>
+${sync}
+<p class="muted">Each result is signed by the vendor and checked against the vendor key registry. The vendor never learns who the student is.</p>`);
+    }
+    const rows = all.filter((x) => x.book === p.book && (p.chapter == null || x.chapter === p.chapter));
     const completed = rows.filter((r) => r.type === 'chapter_complete').length;
     const checks = rows.filter((r) => r.type === 'check_result');
     const avg = checks.length ? Math.round((checks.reduce((s, c) => s + c.score / c.max_score, 0) / checks.length) * 100) : null;
-    const li = db.prepare('SELECT * FROM line_items WHERE placement_id = ?').get(p.id);
     return page('PAC placement', `<h1>${esc(p.title ?? 'PAC reading')}</h1>
 <p>${esc(p.book)} edition ${esc(p.edition)}${p.chapter ? `, chapter ${esc(p.chapter)}` : ' (whole book)'}.</p>
 <table><tr><th>Students with a code in this course</th><td>${enrolled}</td></tr>
 <tr><th>Chapter completions received</th><td>${completed}</td></tr>
 <tr><th>Comprehension checks received</th><td>${checks.length}${avg != null ? ` (average ${avg}%)` : ''}</td></tr>
 <tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync.' : 'Not graded.'}</td></tr></table>
-<form method="post" action="/staff/sync"><input type="hidden" name="session" value="${sid}"><button class="primary">Sync results now</button></form>
+${sync}
 <p class="muted">Results arrive from the operator's encrypted feed. Students see the same reading in course mode; this page shows only totals.</p>`);
   }
 
@@ -133,11 +155,14 @@ export function createConnector(o) {
 <label><input type="${type}" name="item" value="${esc(`${b.book_id}|${b.edition}|`)}"> Whole book</label>
 ${b.chapters.map((c) => `<label><input type="${type}" name="item" value="${esc(`${b.book_id}|${b.edition}|${c.chapter}`)}"> Chapter ${esc(c.chapter)}: ${esc(c.title)}${c.check_id ? ' <span class="muted">(has a comprehension check)</span>' : ''}</label>`).join('')}
 </fieldset>`).join('');
-    return page('Add a PAC reading', `<h1>Add a reading</h1>
-<form method="post" action="/lti/deeplink/submit"><input type="hidden" name="dl" value="${id}">${opts}
-<label><input type="checkbox" name="graded" value="1"${settings.accept_lineitem === false ? ' disabled' : ' checked'}> Graded: the comprehension check score, or completion if the chapter has no check</label>
+    const assessments = (cat.assessments ?? []).length ? `<fieldset><legend>Assessments</legend>
+${cat.assessments.map((a) => `<label><input type="${type}" name="item" value="${esc(`assessment|${a.vendor_id}|${a.assessment_id}`)}"> ${esc(a.title)} <span class="muted">(${esc(a.vendor_name ?? a.vendor_id)})</span></label>`).join('')}
+</fieldset>` : '';
+    return page('Add a PAC reading', `<h1>Add a reading or assessment</h1>
+<form method="post" action="/lti/deeplink/submit"><input type="hidden" name="dl" value="${id}">${opts}${assessments}
+<label><input type="checkbox" name="graded" value="1"${settings.accept_lineitem === false ? ' disabled' : ' checked'}> Graded: the comprehension check score, or completion if the chapter has no check; for assessments, the vendor's score</label>
 <p><button class="primary">Add to course</button></p></form>
-<p class="muted">A placement names only the book, edition and chapter. It holds no codes or student data, and it keeps working if your school changes operators.</p>`);
+<p class="muted">A placement names only the book, edition and chapter, or the vendor and assessment. It holds no codes or student data, and it keeps working if your school changes operators.</p>`);
   }
 
   async function deepLinkSubmit(req) {
@@ -149,6 +174,15 @@ ${b.chapters.map((c) => `<label><input type="${type}" name="item" value="${esc(`
     const cat = await operators.catalog(operatorFor());
     const graded = f.get('graded') === '1' && s.accept_line_item;
     const items = f.getAll('item').map((v) => {
+      if (v.startsWith('assessment|')) {
+        const [, vendor, assessment] = v.split('|');
+        const a = (cat.assessments ?? []).find((x) => x.vendor_id === vendor && x.assessment_id === assessment);
+        if (!a) return null;
+        return {
+          type: 'ltiResourceLink', title: a.title, url: `${publicUrl}/lti/launch`, custom: { pac_kind: 'assessment', pac_vendor: vendor, pac_assessment: assessment },
+          ...(graded ? { lineItem: { scoreMaximum: 100, label: a.title, resourceId: `${vendor}/${assessment}`, tag: 'pac' } } : {}),
+        };
+      }
       const [book, edition, chapter] = v.split('|');
       const b = cat.books.find((x) => x.book_id === book && x.edition === edition);
       if (!b) return null;
@@ -238,11 +272,11 @@ ${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(
           if (f.error) return errorPage('Your learning system could not complete the launch.', 400);
           const l = await lti.validateLaunch(f.id_token, f.state);
           if (l.messageType === 'LtiDeepLinkingRequest') {
-            if (!isStaff(l.roles)) return errorPage('Only instructors can add readings.', 403);
+            if (!isStaff(l.roles)) return errorPage('Only instructors can add readings and assessments.', 403);
             return deepLinkPicker(l);
           }
           if (l.messageType !== 'LtiResourceLinkRequest') return errorPage('Unsupported launch.', 400);
-          if (!l.contextId) return errorPage('PAC readings must be launched from a course.', 400);
+          if (!l.contextId) return errorPage('PAC readings and assessments must be launched from a course.', 400);
           const p = upsertPlacement(l);
           if (!p) return errorPage('This link is not a PAC placement.', 400);
           return isStaff(l.roles) ? staffView(l, p) : await studentLaunch(l, p);

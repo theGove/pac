@@ -1,12 +1,15 @@
 /**
- * PAC reference course-mode client. Launch link: /book/<book-id>#c=<code>&e=<edition>&ch=<chapter>
+ * PAC reference course-mode client. Launch links: /book/<book-id>#c=<code>&e=<edition>&ch=<chapter>
+ * and /assessment/<vendor-id>/<assessment-id>#c=<code>.
  * The fragment is read and removed before anything else runs. The code, keys and the student's name
  * never leave this browser.
  */
 import {
   codeWords, deriveProfile, fromB64u, normalizeCode, openRecord, parseBlocklist, parseWordList, phrase, sealRecord,
-  signCanonical, toB64u, verifyRecord, open as openSealed, fromUtf8, checkPlaintext,
+  signCanonical, toB64u, verifyRecord, open as openSealed, fromUtf8, checkPlaintext, deriveAssessmentKeys,
 } from '@pacport/core';
+import { openRegistry } from '@pacport/registry';
+import { CONFIG } from './config.js';
 import adjectives from '../../../spec/wordlists/v1/adjectives.txt';
 import nouns1 from '../../../spec/wordlists/v1/nouns1.txt';
 import nouns2 from '../../../spec/wordlists/v1/nouns2.txt';
@@ -24,9 +27,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 const launch = (() => {
   const frag = new URLSearchParams(location.hash.slice(1));
   const book = location.pathname.match(/^\/book\/([a-z0-9-]+)/)?.[1];
+  const a = location.pathname.match(/^\/assessment\/([a-z0-9][a-z0-9._-]*)\/([a-z0-9][a-z0-9._-]*)$/);
   if (location.hash) history.replaceState(null, '', location.pathname);
   if (!frag.get('c')) return null;
-  return { code: frag.get('c'), book, edition: frag.get('e'), chapter: Number(frag.get('ch')) || null, seat: frag.get('t') };
+  return { code: frag.get('c'), book, edition: frag.get('e'), chapter: Number(frag.get('ch')) || null, seat: frag.get('t'),
+    assessment: a ? { vendor: a[1], id: a[2] } : null };
 })();
 
 const keysCache = new Map();
@@ -51,14 +56,14 @@ async function start() {
   if (!launch) return home();
   let code;
   try { code = normalizeCode(launch.code); } catch { return fail(S.badCode); }
-  if (!launch.book || !launch.edition) return fail(S.badCode);
+  if (!launch.assessment && (!launch.book || !launch.edition)) return fail(S.badCode);
   if (!deviceMode.get()) await askDevice();
   const keys = await deriveProfile(code);
   const existing = await courses.get(keys.lookupId);
   const cw = await codeWords(code, LISTS);
   let course = existing ?? {
-    lookupId: keys.lookupId, code, book: launch.book, edition: launch.edition, phrase: phrase(cw.words),
-    listVersion: cw.listVersion, label: '', added: today(), completed: [], checks: {},
+    lookupId: keys.lookupId, code, book: launch.book ?? null, edition: launch.edition ?? null, phrase: phrase(cw.words),
+    listVersion: cw.listVersion, label: '', added: today(), completed: [], checks: {}, assessments: {},
   };
   if (!existing) {
     if (!(await confirmWords(course.phrase))) return;
@@ -69,6 +74,11 @@ async function start() {
     await courses.put(course);
   }
   keysCache.set(keys.lookupId, keys);
+  if (existing && !existing.book && launch.book) {
+    course = { ...existing, book: launch.book, edition: launch.edition };
+    await courses.put(course);
+  }
+  if (launch.assessment) return assessment(course, launch.assessment.vendor, launch.assessment.id);
   if (launch.chapter) return chapter(course, launch.chapter);
   return courseView(course);
 }
@@ -106,7 +116,7 @@ async function home() {
   mount(header(), h('main', {},
     h('h1', {}, S.hello(displayName.get())),
     list.length ? [h('h2', {}, S.yourCourses), h('ul', { class: 'courses' }, list.map((c) =>
-      h('li', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); courseView(c); } }, c.label || `${c.book} ${c.edition}`), ' ', h('span', { class: 'words' }, c.phrase))))]
+      h('li', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); courseView(c); } }, c.label || (c.book ? `${c.book} ${c.edition}` : S.course)), ' ', h('span', { class: 'words' }, c.phrase))))]
       : h('p', {}, S.noCourse)));
 }
 
@@ -118,6 +128,8 @@ async function syncProgress(course) {
   const records = (await api.prefix(course.lookupId.slice(0, 3))).filter((r) => r.lookup_id === course.lookupId);
   const completed = new Set(course.completed);
   const checks = { ...course.checks };
+  const assessments = structuredClone(course.assessments ?? {});
+  const registry = records.some((r) => r.kind === 'assessment') ? await vendorRegistry() : null;
   for (const r of records) {
     try {
       if (r.kind === 'event') {
@@ -127,16 +139,50 @@ async function syncProgress(course) {
         const p = checkPlaintext(JSON.parse(fromUtf8(openSealed(fromB64u(r.ciphertext), keys.encSecret))));
         const prev = checks[p.check_id];
         if (!prev || p.score >= prev.score) checks[p.check_id] = { score: p.score, max_score: p.max_score };
+      } else if (r.kind === 'assessment' && registry) {
+        const v = registry.validAt(r.vendor_key_id, r.date);
+        if (!v.ok || v.entry.type !== 'vendor_key' || v.entry.vendor_id !== r.vendor_id) continue;
+        for (const key of Object.keys(assessments).filter((k) => k.startsWith(`${r.vendor_id}/`))) {
+          const id = key.slice(r.vendor_id.length + 1);
+          const ak = await deriveAssessmentKeys(course.code, r.vendor_id, id);
+          let p;
+          try { p = openRecord(r, ak.secret, fromB64u(v.entry.public_key)); } catch { continue; } finally { ak.secret.fill(0); }
+          if (p.type === 'assessment_result' && p.assessment_id === id) assessments[key] = { ...assessments[key], score: p.score, max_score: p.max_score, seq: r.seq };
+        }
       }
     } catch { /* a record that fails its checks is ignored */ }
   }
-  course = { ...course, completed: [...completed].sort((a, b) => a - b), checks };
+  course = { ...course, completed: [...completed].sort((a, b) => a - b), checks, assessments };
   await courses.put(course);
   return course;
 }
 
+/** The steward-signed registry, as mirrored by the operator; used only to check vendor signatures. */
+let registryCache;
+async function vendorRegistry() {
+  if (!CONFIG.stewardKey) return null;
+  registryCache ??= api.registry().then((doc) => openRegistry(doc, fromB64u(CONFIG.stewardKey))).catch(() => { registryCache = undefined; return null; });
+  return registryCache;
+}
+
+function assessmentList(course) {
+  const list = Object.entries(course.assessments ?? {});
+  if (!list.length) return null;
+  return [h('h2', {}, S.assessments), h('ul', { class: 'chapters' }, list.map(([key, a]) => {
+    const [vendor, id] = [key.slice(0, key.indexOf('/')), key.slice(key.indexOf('/') + 1)];
+    return h('li', {}, a.title,
+      a.score != null ? h('span', { class: 'score' }, ` · ${S.checkScore(a.score, a.max_score)}`)
+        : a.submitted ? h('span', { class: 'muted' }, ` · ${S.submittedShort}`)
+        : h('button', { class: 'link', onclick: () => assessment(course, vendor, id) }, ` ${S.start}`));
+  }))];
+}
+
 async function courseView(course) {
   mount(header(course), h('main', {}, h('p', {}, '…')));
+  if (!course.book) {
+    try { course = await syncProgress(course); } catch { /* show what this device knows */ }
+    return mount(header(course), h('main', {}, h('h1', {}, course.label || S.course), h('p', { class: 'muted' }, S.hello(displayName.get())), assessmentList(course)));
+  }
   let m, cat;
   try {
     [m, cat] = await Promise.all([loadManifest(course.book, course.edition), api.catalog()]);
@@ -155,7 +201,8 @@ async function courseView(course) {
         h('a', { href: '#', onclick: (e) => { e.preventDefault(); chapter(course, c.chapter); } }, c.title),
         course.completed.includes(c.chapter) && h('span', { class: 'done' }, ` ✓ ${S.done}`),
         score && h('span', { class: 'score' }, ` · ${S.checkScore(score.score, score.max_score)}`));
-    }))));
+    })),
+    assessmentList(course)));
 }
 
 // ---- 5. Reader
@@ -226,7 +273,49 @@ async function check(course, checkId) {
     h('p', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); courseView(course); } }, S.back))));
 }
 
-// ---- 7. Settings and "Not you?"
+// ---- 7. Vendor assessment, transport option A: the vendor's page in a sandboxed frame (opaque
+// origin, no cookies or storage). The operator signs an anonymous authorization; the vendor gets the
+// per-assessment public key and never the lookup ID. The score comes back only through the feed.
+async function assessment(course, vendorId, assessmentId) {
+  const key = `${vendorId}/${assessmentId}`;
+  let a, auth;
+  try {
+    a = (await api.catalog()).assessments?.find((x) => x.vendor_id === vendorId && x.assessment_id === assessmentId);
+    if (!a) return fail(S.assessmentUnavailable);
+    const keys = await keysFor(course);
+    const ak = await deriveAssessmentKeys(course.code, vendorId, assessmentId);
+    const body = { lookup_id: course.lookupId, vendor_id: vendorId, assessment_id: assessmentId, assess_pub: toB64u(ak.pub) };
+    ak.secret.fill(0);
+    auth = await api.authorize({ ...body, signature: signCanonical({ action: 'authorize', ...body }, keys.signSecret) });
+  } catch { return fail(S.offline); }
+  course = { ...course, assessments: { ...course.assessments, [key]: { title: a.title, ...(course.assessments?.[key] ?? {}) } } };
+  await courses.put(course);
+  const status = h('p', { role: 'status', class: 'status' });
+  const frame = h('iframe', { src: auth.frame_url, sandbox: 'allow-scripts allow-forms', referrerpolicy: 'no-referrer', title: a.title, class: 'vendor-frame' });
+  let sent = false;
+  const onMessage = async (ev) => {
+    if (!frame.isConnected) return removeEventListener('message', onMessage);
+    if (ev.source !== frame.contentWindow || typeof ev.data?.type !== 'string') return;
+    if (ev.data.type === 'pac-frame-ready' && !sent) {
+      sent = true;
+      // The frame's origin is opaque because of the sandbox, so no named target origin can match it.
+      // The message goes only to the frame this page created, after it said it was ready.
+      frame.contentWindow.postMessage({ type: 'pac-authorization', authorization: auth.authorization }, '*');
+    } else if (ev.data.type === 'pac-assessment-submitted') {
+      course = { ...course, assessments: { ...course.assessments, [key]: { ...course.assessments[key], submitted: today() } } };
+      await courses.put(course);
+      status.textContent = S.submitted;
+    }
+  };
+  addEventListener('message', onMessage);
+  mount(header(course), h('main', { class: 'reader' },
+    h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); removeEventListener('message', onMessage); courseView(course); } }, `← ${S.back}`)),
+    h('h1', {}, a.title),
+    h('p', { class: 'muted' }, S.byVendor(a.vendor_name)),
+    frame, status));
+}
+
+// ---- 8. Settings and "Not you?"
 async function settings(course) {
   const name = h('input', { id: 'nm', value: displayName.get(), maxlength: '60', autocomplete: 'off' });
   const label = course && h('input', { id: 'lb', value: course.label ?? '', maxlength: '60', autocomplete: 'off' });

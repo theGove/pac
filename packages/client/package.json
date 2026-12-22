@@ -5,5 +5,5 @@
   "description": "Reference PAC course-mode client: a static web app with no login",
   "license": "Apache-2.0",
   "scripts": { "build": "node scripts/build.js" },
-  "dependencies": { "@pacport/core": "0.1.0" }
+  "dependencies": { "@pacport/core": "0.1.0", "@pacport/registry": "0.1.0" }
 }

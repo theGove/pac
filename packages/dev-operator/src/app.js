@@ -8,20 +8,24 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   canonicalJson, fromB64u, keyId, publicKeyFor, seal, signBytes, signCanonical, toB64u, utf8, canonicalBytes,
-  verifyBytes, verifyCanonical, sha256, toHex,
+  verifyBytes, verifyCanonical, sha256, toHex, signAuthorization, newHandle, MAX_AUTHORIZATION_SECONDS,
 } from '@pacport/core';
 
 const LOOKUP = /^[0-9a-f]{64}$/;
 const B64U = /^[A-Za-z0-9_-]+$/;
 const MAX_RECORDS = 2000;
 const MAX_CIPHERTEXT = 8192;
+const MAX_RESULT_CIPHERTEXT = 65536;
+const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const PAGE = 5000;
 export const PREFIX_LENGTH = 3;
 
 /**
  * @param {{ db: import('node:sqlite').DatabaseSync, operatorId: string, name?: string, publicUrl: string,
  *   courseModeOrigin: string, clientManifestUrl?: string, authSecret: Uint8Array, bundlesDir: string,
- *   checks: Record<string, any>, today?: () => string }} o
+ *   checks: Record<string, any>, today?: () => string,
+ *   assessments?: { vendor_id: string, assessment_id: string, title: string }[],
+ *   registry?: () => Promise<any>, registryDoc?: () => any, now?: () => number }} o
  */
 export async function createOperator(o) {
   const { db } = o;
@@ -29,6 +33,8 @@ export async function createOperator(o) {
   const authPub = publicKeyFor(o.authSecret);
   const authKeyId = await keyId(authPub);
   const limiter = rateLimiter(120, 60_000);
+  const nowSec = () => Math.floor((o.now?.() ?? Date.now()) / 1000);
+  const assessments = o.assessments ?? [];
 
   const q = {
     profile: db.prepare('SELECT * FROM profiles WHERE lookup_id = ?'),
@@ -41,6 +47,13 @@ export async function createOperator(o) {
     upTo: db.prepare('SELECT body FROM records WHERE date <= ? ORDER BY lookup_id, seq'),
     del: db.prepare('DELETE FROM profiles WHERE lookup_id = ?'),
     delRecords: db.prepare('DELETE FROM records WHERE lookup_id = ?'),
+    insertHandle: db.prepare('INSERT INTO handles (handle, lookup_id, vendor_id, assessment_id, exp) VALUES (?, ?, ?, ?, ?)'),
+    handle: db.prepare('SELECT * FROM handles WHERE handle = ?'),
+    retireHandle: db.prepare('DELETE FROM handles WHERE handle = ?'),
+    purgeHandles: db.prepare('DELETE FROM handles WHERE exp <= ?'),
+    delHandles: db.prepare('DELETE FROM handles WHERE lookup_id = ?'),
+    count: db.prepare(`INSERT INTO authorization_counts (vendor_id, month, n) VALUES (?, ?, 1)
+      ON CONFLICT(vendor_id, month) DO UPDATE SET n = n + 1`),
   };
 
   function append(lookupId, kind, fields) {
@@ -87,6 +100,16 @@ export async function createOperator(o) {
     }
     return { operator_id: o.operatorId, books, assessments: [] };
   }
+  async function catalogWithAssessments() {
+    const c = catalog();
+    const reg = o.registry ? await o.registry() : null;
+    if (!reg) return c;
+    for (const a of assessments) {
+      const v = reg.vendors(today()).find((e) => e.vendor_id === a.vendor_id);
+      if (v) c.assessments.push({ vendor_id: a.vendor_id, assessment_id: a.assessment_id, title: a.title, vendor_name: v.name, frame_url: `${v.origin.replace(/\/$/, '')}/pac/v1/frame` });
+    }
+    return c;
+  }
   const checkFor = (book, edition, chapter) =>
     Object.entries(o.checks).find(([, c]) => c.book === book && c.edition === edition && c.chapter === chapter)?.[0];
 
@@ -128,7 +151,11 @@ export async function createOperator(o) {
           feed_endpoint: o.publicUrl, catalog_url: `${o.publicUrl}/catalog.json`, client_manifest_url: o.clientManifestUrl,
           auth_key: { key_id: authKeyId, public_key: toB64u(authPub) },
         }, 200, publicHeaders);
-      if (path === '/catalog.json') return json(catalog(), 200, publicHeaders);
+      if (path === '/catalog.json') return json(await catalogWithAssessments(), 200, publicHeaders);
+      if (path === '/registry/vendors') {
+        const doc = o.registryDoc?.();
+        return doc ? json(doc, 200, publicHeaders) : err('not_found', 404);
+      }
 
       // ---- bundle mirror
       let r;
@@ -168,6 +195,7 @@ export async function createOperator(o) {
         const b = await readJson(request);
         if (!verifyCanonical({ action: 'delete_profile', lookup_id: r[1] }, b.signature, fromB64u(p.sign_pub))) return err('bad_signature', 403);
         q.delRecords.run(r[1]);
+        q.delHandles.run(r[1]);
         q.del.run(r[1]);
         return json({ status: 'deleted' });
       }
@@ -193,6 +221,44 @@ export async function createOperator(o) {
         const reply = { score: result.score, max_score: result.max_score, item_results: result.item_results };
         result = null; // plaintext answers and score are not kept
         return json(reply);
+      }
+
+      // ---- vendor assessments (spec: Authorization and return handle)
+      if (path === '/authorizations' && request.method === 'POST') {
+        const b = await readJson(request);
+        const p = LOOKUP.test(b.lookup_id) && q.profile.get(b.lookup_id);
+        if (!p) return err('unknown_profile', 404);
+        if (!ID.test(b.vendor_id ?? '') || !ID.test(b.assessment_id ?? '') || !B64U.test(b.assess_pub ?? '') || fromB64u(b.assess_pub).length !== 32) return err('invalid_request');
+        const signed = { action: 'authorize', lookup_id: b.lookup_id, vendor_id: b.vendor_id, assessment_id: b.assessment_id, assess_pub: b.assess_pub };
+        if (!verifyCanonical(signed, b.signature, fromB64u(p.sign_pub))) return err('bad_signature', 403);
+        const offered = (await catalogWithAssessments()).assessments.find((a) => a.vendor_id === b.vendor_id && a.assessment_id === b.assessment_id);
+        if (!offered) return err('not_found', 404);
+        const iat = nowSec();
+        const exp = iat + MAX_AUTHORIZATION_SECONDS;
+        q.purgeHandles.run(iat);
+        const handle = newHandle();
+        q.insertHandle.run(handle, b.lookup_id, b.vendor_id, b.assessment_id, exp);
+        q.count.run(b.vendor_id, today().slice(0, 7));
+        const authorization = signAuthorization({
+          iss: o.operatorId, aud: b.vendor_id, assessment_id: b.assessment_id, assess_pub: b.assess_pub,
+          handle, jti: toB64u(crypto.getRandomValues(new Uint8Array(16))), iat, exp,
+        }, o.authSecret, authKeyId);
+        return json({ authorization, frame_url: offered.frame_url, exp }, 201);
+      }
+      if (path === '/results' && request.method === 'POST') {
+        const b = await readJson(request, 131_072);
+        const h = typeof b.handle === 'string' && q.handle.get(b.handle);
+        if (!h || h.exp <= nowSec()) return err('unknown_handle', 404);
+        if (b.assessment_id !== h.assessment_id) return err('invalid_result');
+        if (typeof b.ciphertext !== 'string' || b.ciphertext.length > MAX_RESULT_CIPHERTEXT || !B64U.test(b.ciphertext) || typeof b.vendor_key_id !== 'string') return err('invalid_result');
+        const reg = o.registry ? await o.registry() : null;
+        const v = reg?.validAt(b.vendor_key_id, today());
+        if (!v?.ok || v.entry.type !== 'vendor_key' || v.entry.vendor_id !== h.vendor_id) return err('unknown_key', 403);
+        if (!verifyBytes(fromB64u(b.ciphertext), b.signature, fromB64u(v.entry.public_key))) return err('bad_signature', 403);
+        if (!q.profile.get(h.lookup_id)) { q.retireHandle.run(b.handle); return err('unknown_profile', 404); }
+        q.retireHandle.run(b.handle);
+        append(h.lookup_id, 'assessment', { ciphertext: b.ciphertext, signature: b.signature, vendor_id: h.vendor_id, vendor_key_id: b.vendor_key_id });
+        return json({ status: 'stored' }, 201);
       }
 
       // ---- open feed

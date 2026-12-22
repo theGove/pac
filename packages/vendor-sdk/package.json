@@ -1,0 +1,9 @@
+{
+  "name": "@pacport/vendor-sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "For PAC assessment vendors: verify operator authorizations, seal and sign results, return them to the operator",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.js" },
+  "dependencies": { "@pacport/core": "0.1.0", "@pacport/registry": "0.1.0" }
+}

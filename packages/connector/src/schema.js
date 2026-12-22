@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS operator_profiles (
   operator_id TEXT PRIMARY KEY, entry TEXT NOT NULL, fetched TEXT NOT NULL,
   client_manifest_sha256 TEXT, client_checked TEXT
 );
+CREATE TABLE IF NOT EXISTS registry_cache (
+  id INTEGER PRIMARY KEY CHECK (id = 1), doc TEXT NOT NULL, issued TEXT NOT NULL, fetched TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT
 );

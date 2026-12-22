@@ -10,3 +10,4 @@ export {
 export { newSigningKey, publicKeyFor, keyId, signCanonical, verifyCanonical, signBytes, verifyBytes } from './signing.js';
 export { codeWords, parseWordList, parseBlocklist, phrase } from './codewords.js';
 export { verifyBundleManifest, checkManifest, checkFileHash } from './bundle.js';
+export { signAuthorization, verifyAuthorization, decodeAuthorization, newHandle, MAX_AUTHORIZATION_SECONDS } from './authorization.js';

@@ -67,3 +67,22 @@ describe('failure cases', () => {
     for (const x of s) expect(x).toMatch(/^[A-Z2-7]{26}$/);
   });
 });
+
+describe('vendor authorizations', () => {
+  it('signs and verifies a compact EdDSA JWS with only the spec claims', async () => {
+    const k = c.newSigningKey();
+    const kid = await c.keyId(k.pub);
+    const claims = { iss: 'op', aud: 'v', assessment_id: 'a', assess_pub: c.toB64u(new Uint8Array(32)), handle: c.newHandle(), jti: 'j1', iat: 1000, exp: 2000 };
+    const jws = c.signAuthorization(claims, k.secret, kid);
+    expect(c.decodeAuthorization(jws).header).toEqual({ alg: 'EdDSA', kid, typ: 'pac-authz+jwt' });
+    const keyFor = (id) => (id === kid ? { public_key: c.toB64u(k.pub), operator_id: 'op' } : undefined);
+    expect(c.verifyAuthorization(jws, { keyFor, audience: 'v', now: 1500 })).toEqual(claims);
+    expect(() => c.verifyAuthorization(jws, { keyFor, audience: 'v', now: 2000 })).toThrow(/expired/);
+    expect(() => c.verifyAuthorization(jws, { keyFor, audience: 'v', now: 1500, seen: () => true })).toThrow(/replayed/);
+    expect(() => c.signAuthorization({ ...claims, lookup_id: 'x' }, k.secret, kid)).toThrow(/extra claim/);
+    const parts = jws.split('.');
+    const tampered = [parts[0], c.toB64u(c.utf8(JSON.stringify({ ...claims, aud: 'v2' }))), parts[2]].join('.');
+    expect(() => c.verifyAuthorization(tampered, { keyFor, audience: 'v2', now: 1500 })).toThrow(/bad_signature/);
+    expect(c.fromB64u(claims.handle)).toHaveLength(16);
+  });
+});

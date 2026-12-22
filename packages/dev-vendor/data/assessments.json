@@ -1,0 +1,11 @@
+{
+  "pond-quiz-1": {
+    "title": "Pond Life Quiz",
+    "items": [
+      { "id": "q1", "kind": "choice", "prompt": "Where does most of a pond's plant life grow?", "choices": ["In the deepest water", "Near the edges, where light reaches the bottom", "Only on the surface"], "answer": 1 },
+      { "id": "q2", "kind": "multi_choice", "prompt": "Which of these can live in a pond? Choose all that apply.", "choices": ["Dragonfly nymphs", "Water lilies", "Coral", "Frogs"], "answer": [0, 1, 3] },
+      { "id": "q3", "kind": "numeric", "prompt": "How many legs does an adult insect have?", "answer": 6 },
+      { "id": "q4", "kind": "short", "prompt": "What do we call a young frog with a tail and gills?", "max_length": 20, "answer": "tadpole" }
+    ]
+  }
+}

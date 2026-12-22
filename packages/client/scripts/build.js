@@ -1,6 +1,6 @@
 // Builds the client into dist/ with deterministic output, then writes the client release manifest
 // (/.well-known/pac/client-release.json) and, when OPERATOR_KEY_FILE is set, its detached signature.
-// Environment: OPERATOR_API (required), PUBLISHER_KEYS (comma-separated base64url), SOURCE_COMMIT,
+// Environment: OPERATOR_API (required), PUBLISHER_KEYS (comma-separated base64url), STEWARD_KEY, SOURCE_COMMIT,
 // SOURCE_DATE_EPOCH, OPERATOR_KEY_FILE, OUT_DIR.
 import { build } from 'esbuild';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,7 @@ const pkg = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'));
 const config = {
   operatorApi: process.env.OPERATOR_API ?? 'http://localhost:8788',
   publisherKeys: (process.env.PUBLISHER_KEYS ?? '').split(',').filter(Boolean),
+  stewardKey: process.env.STEWARD_KEY ?? '',
   version: pkg.version,
 };
 rmSync(out, { recursive: true, force: true });

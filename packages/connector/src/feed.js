@@ -3,7 +3,7 @@
  * single lookup ID), keeps only records it issued, verifies and decrypts them, and stores the
  * results. Results are education records from this point on.
  */
-import { deriveProfile, fromB64u, fromUtf8, open, openRecord, toB64u, verifyRecord, checkPlaintext } from '@pacport/core';
+import { deriveAssessmentKeys, deriveProfile, fromB64u, fromUtf8, open, openRecord, toB64u, verifyRecord, checkPlaintext } from '@pacport/core';
 
 export const PREFIX_LENGTH = 3;
 
@@ -14,10 +14,12 @@ export async function bodyText(r) {
   return new TextDecoder().decode(bytes);
 }
 
-export function createFeed({ db, egress, codes, operators, audit, today }) {
+export function createFeed({ db, egress, codes, operators, registry, audit, today }) {
   const insert = db.prepare(`INSERT OR IGNORE INTO results (enrollment_id, lookup_id, seq, kind, type, payload, record_date, received)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const state = db.prepare('SELECT since FROM feed_state WHERE operator_id = ? AND prefix = ?');
+  const assessmentPlacements = db.prepare(`SELECT DISTINCT assessment FROM placements
+    WHERE kind = 'assessment' AND platform_id = ? AND context_id = ? AND vendor = ?`);
   const setState = db.prepare(`INSERT INTO feed_state (operator_id, prefix, since) VALUES (?, ?, ?)
     ON CONFLICT(operator_id, prefix) DO UPDATE SET since = excluded.since`);
 
@@ -33,6 +35,42 @@ export function createFeed({ db, egress, codes, operators, audit, today }) {
       cursor = r.headers.get('pac-next');
       if (!cursor) return;
     }
+  }
+
+  /**
+   * The key that signed an operator-made record: from the registry when one is configured (valid on
+   * the record's date), otherwise from the operator's published entry.
+   */
+  function operatorKeyFor(rec, operatorId, reg, entryKey) {
+    if (!reg) return entryKey;
+    const v = reg.validAt(rec.signer_key_id ?? '', rec.date);
+    return v.ok && v.entry.type === 'operator' && v.entry.operator_id === operatorId ? fromB64u(v.entry.public_key) : null;
+  }
+
+  /**
+   * Vendor results: the vendor key must be registered for this vendor and valid on the record's date.
+   * The record does not name the assessment, so each assessment of that vendor placed in the course is
+   * tried; only the right per-assessment key opens it.
+   */
+  async function decodeAssessment(rec, e, reg) {
+    if (!reg) throw new Error('no_registry');
+    const v = reg.validAt(rec.vendor_key_id ?? '', rec.date);
+    if (!v.ok) throw new Error(v.reason);
+    if (v.entry.type !== 'vendor_key' || v.entry.vendor_id !== rec.vendor_id) throw new Error('vendor_mismatch');
+    const vendorPub = fromB64u(v.entry.public_key);
+    if (!verifyRecord(rec, vendorPub)) throw new Error('bad_signature');
+    const code = await codes.codeFor(e);
+    for (const { assessment } of assessmentPlacements.all(e.platform_id, e.context_id, rec.vendor_id)) {
+      const k = await deriveAssessmentKeys(code, rec.vendor_id, assessment);
+      try {
+        const p = openRecord(rec, k.secret, vendorPub);
+        if (p.type !== 'assessment_result' || p.assessment_id !== assessment || (p.vendor_id && p.vendor_id !== rec.vendor_id)) throw new Error('invalid_record');
+        return { type: p.type, payload: { ...p, vendor_id: rec.vendor_id, vendor_key_id: rec.vendor_key_id } };
+      } catch (err) {
+        if (err.message === 'invalid_record') throw err;
+      } finally { k.secret.fill(0); }
+    }
+    throw new Error('no_matching_assessment');
   }
 
   /** Verifies and decrypts one record for its enrollment. Returns { type, payload } or throws. */
@@ -51,14 +89,14 @@ export function createFeed({ db, egress, codes, operators, audit, today }) {
       if (p.type !== 'check_result') throw new Error('invalid_record');
       return { type: p.type, payload: p };
     }
-    // Assessment results need the vendor key registry (milestone 3).
     throw new Error('unsupported_kind');
   }
 
   return {
     async syncOperator(operatorId) {
       const entry = await operators.entry(operatorId);
-      const operatorKey = entry.auth_key?.public_key ? fromB64u(entry.auth_key.public_key) : null;
+      const entryKey = entry.auth_key?.public_key ? fromB64u(entry.auth_key.public_key) : null;
+      const reg = registry ? await registry.load() : null;
       const enrollments = db.prepare('SELECT * FROM enrollments WHERE operator_id = ?').all(operatorId);
       const byLookup = new Map(enrollments.map((e) => [e.lookup_id, e]));
       const prefixes = [...new Set(enrollments.map((e) => e.lookup_id.slice(0, PREFIX_LENGTH)))].sort();
@@ -67,6 +105,7 @@ export function createFeed({ db, egress, codes, operators, audit, today }) {
       for (const prefix of prefixes) {
         const since = state.get(operatorId, prefix)?.since ?? '0000-00-00';
         let maxDate = since;
+        let retryFrom = null; // a record that failed is fetched again next time
         for await (const rec of prefixRecords(entry.feed_endpoint, prefix, since)) {
           stats.seen++;
           const e = byLookup.get(rec.lookup_id);
@@ -75,15 +114,17 @@ export function createFeed({ db, egress, codes, operators, audit, today }) {
           if (e.retired_on && rec.date >= e.retired_on) { stats.ignored++; continue; }
           try {
             if (!keyCache.has(e.id)) keyCache.set(e.id, await deriveProfile(await codes.codeFor(e)));
-            const { type, payload } = decode(rec, keyCache.get(e.id), operatorKey);
+            const { type, payload } = rec.kind === 'assessment' ? await decodeAssessment(rec, e, reg)
+              : decode(rec, keyCache.get(e.id), operatorKeyFor(rec, operatorId, reg, entryKey));
             const r = insert.run(e.id, rec.lookup_id, rec.seq, rec.kind, type, JSON.stringify(payload), rec.date, today());
             if (r.changes) stats.stored++;
           } catch (err) {
             stats.failed++;
+            if (!retryFrom || rec.date < retryFrom) retryFrom = rec.date;
             audit('system', 'feed_record_rejected', { operator: operatorId, enrollment: e.id, seq: rec.seq, reason: err.message });
           }
         }
-        setState.run(operatorId, prefix, maxDate);
+        setState.run(operatorId, prefix, retryFrom && retryFrom < maxDate ? retryFrom : maxDate);
       }
       for (const k of keyCache.values()) { k.signSecret.fill(0); k.encSecret.fill(0); }
       return stats;

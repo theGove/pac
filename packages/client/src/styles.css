@@ -26,3 +26,5 @@ legend { font-weight: 600; padding: 0 .3rem; }
 .crumbs { margin-bottom: .8rem; }
 .danger button { border-color: #a33; color: #a33; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.vendor-frame { width: 100%; height: 75vh; border: 1px solid #d5dde0; border-radius: var(--radius); background: #fff; }
+button.link { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }

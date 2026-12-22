@@ -2,23 +2,29 @@
  * Grade posting through Assignment and Grade Services. Graded placements get a line item when the
  * instructor places them. Scores (out of 100):
  *   reading with a chapter that has a comprehension check: the best check score, as a percentage;
- *   reading without a check: 100 once the chapter is marked complete.
+ *   reading without a check: 100 once the chapter is marked complete;
+ *   vendor assessment: the best vendor-signed result, as a percentage.
  * Only the final score joins the LMS's data; codes, lookup IDs and item-level results never do.
  */
 export function createGrades({ db, lti, platforms, audit }) {
   const placements = db.prepare(`SELECT p.*, l.lineitem_url, l.score_maximum FROM placements p JOIN line_items l ON l.placement_id = p.id`);
   const resultsFor = db.prepare(`SELECT r.type, r.payload FROM results r JOIN enrollments e ON e.id = r.enrollment_id
-    WHERE e.platform_id = ? AND e.context_id = ? AND e.subject = ? AND r.type IN ('chapter_complete', 'check_result')`);
+    WHERE e.platform_id = ? AND e.context_id = ? AND e.subject = ? AND r.type IN ('chapter_complete', 'check_result', 'assessment_result')`);
   const subjects = db.prepare('SELECT DISTINCT subject FROM enrollments WHERE platform_id = ? AND context_id = ?');
   const last = db.prepare('SELECT score FROM grade_posts WHERE placement_id = ? AND subject = ?');
   const record = db.prepare(`INSERT INTO grade_posts (placement_id, subject, score, posted) VALUES (?, ?, ?, ?)
     ON CONFLICT(placement_id, subject) DO UPDATE SET score = excluded.score, posted = excluded.posted`);
 
+  const best = (rs) => Math.round((Math.max(...rs.map((c) => c.score / c.max_score)) * 100) * 100) / 100;
   function scoreFor(p, rows) {
+    if (p.kind === 'assessment') {
+      const rs = rows.map((r) => JSON.parse(r.payload)).filter((x) => x.type === 'assessment_result' && x.vendor_id === p.vendor && x.assessment_id === p.assessment && x.max_score > 0);
+      return rs.length ? best(rs) : null;
+    }
     if (p.kind !== 'reading') return null;
     const items = rows.map((r) => JSON.parse(r.payload)).filter((x) => x.book === p.book && (p.chapter == null || x.chapter === p.chapter));
     const checks = items.filter((x) => x.type === 'check_result' && x.max_score > 0);
-    if (checks.length) return Math.round((Math.max(...checks.map((c) => c.score / c.max_score)) * 100) * 100) / 100;
+    if (checks.length) return best(checks);
     if (p.chapter != null && items.some((x) => x.type === 'chapter_complete')) return 100;
     return null;
   }

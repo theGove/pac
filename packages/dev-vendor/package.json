@@ -1,0 +1,10 @@
+{
+  "name": "@pacport/dev-vendor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A sample PAC assessment vendor (transport option A, a sandboxed frame). For development and integration tests.",
+  "license": "Apache-2.0",
+  "main": "./src/server.js",
+  "dependencies": { "@pacport/core": "0.1.0", "@pacport/registry": "0.1.0", "@pacport/vendor-sdk": "0.1.0" }
+}

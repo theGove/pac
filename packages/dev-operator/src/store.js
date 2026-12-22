@@ -11,6 +11,11 @@ export function openStore(path) {
       lookup_id TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, date TEXT NOT NULL,
       body TEXT NOT NULL, PRIMARY KEY (lookup_id, seq));
     CREATE INDEX IF NOT EXISTS records_date ON records(date);
+    -- Return handles: the only place a vendor authorization is tied to a profile. Retired on use or expiry.
+    CREATE TABLE IF NOT EXISTS handles (
+      handle TEXT PRIMARY KEY, lookup_id TEXT NOT NULL, vendor_id TEXT NOT NULL, assessment_id TEXT NOT NULL, exp INTEGER NOT NULL);
+    -- Aggregate counts for paying vendors; nothing per student.
+    CREATE TABLE IF NOT EXISTS authorization_counts (vendor_id TEXT NOT NULL, month TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (vendor_id, month));
   `);
   return db;
 }

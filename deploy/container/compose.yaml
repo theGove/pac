@@ -1,4 +1,5 @@
-# Test deployment: connector, dev operator, and a one-off job that builds the client and the sample bundle.
+# Test deployment: connector, dev operator, sample vendor, and a one-off job that builds the client,
+# the sample bundle and the registry list.
 # Secrets come from .env next to this file (see .env.example). Caddy on the host terminates TLS.
 services:
   connector:
@@ -26,11 +27,29 @@ services:
       COURSE_MODE_ORIGIN: ${CLIENT_URL:?set CLIENT_URL}
       CLIENT_MANIFEST_URL: ${CLIENT_URL}/.well-known/pac/client-release.json
       BUNDLES_DIR: /bundles
+      REGISTRY_FILE: /registry/registry.json
+      STEWARD_KEY_FILE: /registry/steward-public.txt
       PORT: "8788"
     volumes:
       - operator-data:/data
       - ./out/bundles:/bundles:ro
+      - ./out/registry:/registry:ro
     ports: ["127.0.0.1:8788:8788"]
+
+  vendor:
+    image: pacport
+    restart: unless-stopped
+    command: ["node", "packages/dev-vendor/src/server.js"]
+    environment:
+      VENDOR_ID: pacport-sample-vendor
+      VENDOR_KEY_FILE: /keys/vendor.json
+      REGISTRY_URL: ${OPERATOR_URL}/registry/vendors
+      STEWARD_KEY_FILE: /registry/steward-public.txt
+      PORT: "8789"
+    volumes:
+      - ./out/keys/vendor.json:/keys/vendor.json:ro
+      - ./out/registry:/registry:ro
+    ports: ["127.0.0.1:8789:8789"]
 
   # docker compose run --rm build  -> writes ./out/client and ./out/bundles
   build:
@@ -39,6 +58,9 @@ services:
     user: root
     environment:
       OPERATOR_API: ${OPERATOR_URL}
+      OPERATOR_URL: ${OPERATOR_URL}
+      CLIENT_URL: ${CLIENT_URL}
+      VENDOR_URL: ${VENDOR_URL:?set VENDOR_URL}
       SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}
     volumes:
       - ./out:/out

@@ -1,6 +1,8 @@
 #!/bin/sh
-# Builds the sample book bundle (signed with a publisher key kept in /out/keys) and the course-mode
-# client (its release manifest signed with the dev operator's key). Run via: docker compose run --rm build
+# Builds the sample book bundle (signed with a publisher key kept in /out/keys), a steward-signed
+# registry list (operator, sample vendor and publisher), and the course-mode client (its release
+# manifest signed with the dev operator's key). Run via: docker compose run --rm build
+# Test keys only: a real steward key never sits next to the services it certifies.
 set -eu
 cd /app
 mkdir -p /out/keys /out/bundles
@@ -9,7 +11,26 @@ P=packages/publisher/bin/pacport-publish.js
 rm -rf /out/bundles/pond-life
 node $P build examples/books/pond-life /out/bundles/pond-life/1.0 --publisher pacport-sample --book pond-life --edition 1.0 --published 2026-12-22
 node $P sign /out/bundles/pond-life/1.0 --key-file /out/keys/publisher.json
-PUBLISHER_KEYS=$(node -p "JSON.parse(require('fs').readFileSync('/out/keys/publisher.json','utf8')).public") \
+R=packages/registry/bin/pacport-registry.js
+mkdir -p /out/registry
+[ -f /out/keys/steward.json ] || node $R keygen /out/keys/steward.json >/dev/null
+[ -f /out/keys/vendor.json ] || node $R keygen /out/keys/vendor.json >/dev/null
+STEWARD_KEY=$(node -p "JSON.parse(require('fs').readFileSync('/out/keys/steward.json','utf8')).public")
+L=/out/registry/registry.json.new
+rm -f $L
+node $R entry operator --key-file /operator-data/operator-key.json --valid-from 2026-12-01 \
+  --field operator_id=dev-operator --field "name=PacPort development operator" --field "course_mode_origin=$CLIENT_URL" \
+  --field "feed_endpoint=$OPERATOR_URL" --field "client_manifest_url=$CLIENT_URL/.well-known/pac/client-release.json" > /tmp/op.json
+node $R entry vendor_key --key-file /out/keys/vendor.json --valid-from 2026-12-01 \
+  --field vendor_id=pacport-sample-vendor --field "name=PacPort sample vendor" --field "origin=$VENDOR_URL" > /tmp/vendor.json
+node $R entry publisher_key --key-file /out/keys/publisher.json --valid-from 2026-12-01 \
+  --field publisher_id=pacport-sample --field "name=PacPort sample publisher" > /tmp/pub.json
+for e in op vendor pub; do node $R countersign /tmp/$e.json --steward-key /out/keys/steward.json --list $L >/dev/null; done
+node $R verify $L --steward-public "$STEWARD_KEY"
+mv $L /out/registry/registry.json
+echo "$STEWARD_KEY" > /out/registry/steward-public.txt
+chmod a+r /out/keys/vendor.json
+STEWARD_KEY="$STEWARD_KEY" PUBLISHER_KEYS=$(node -p "JSON.parse(require('fs').readFileSync('/out/keys/publisher.json','utf8')).public") \
 OPERATOR_KEY_FILE=/operator-data/operator-key.json OUT_DIR=/out/client SOURCE_DATE_EPOCH=0 \
   node packages/client/scripts/build.js
-chmod -R a+rX /out/client /out/bundles
+chmod -R a+rX /out/client /out/bundles /out/registry
