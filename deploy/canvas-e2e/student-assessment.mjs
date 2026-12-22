@@ -1,0 +1,61 @@
+// A student takes the sample vendor's quiz: Canvas -> connector interstitial -> course mode -> the
+// vendor's sandboxed frame. Then checks what every request carried.
+import { chromium, login, shot, STUDENT, CANVAS, CONNECTOR, COURSE } from "./common.mjs";
+const ITEM = "Pond Life Quiz";
+const NAME = "Rosie";
+const browser = await chromium.launch();
+const { ctx, page } = await login(browser, STUDENT);
+const requests = [];
+let code = null;
+try {
+  await page.goto(`${CANVAS}/courses/${COURSE}/modules`);
+  await page.waitForLoadState("networkidle");
+  await page.getByText(ITEM).first().click();
+  await page.waitForTimeout(6000);
+  await shot(page, "student-assessment-interstitial");
+  const tool = page.frames().find((f) => f.url().startsWith(CONNECTOR + "/"));
+  const words = (await tool.locator(".words").innerText()).trim();
+  code = new URLSearchParams(await tool.locator("#go").getAttribute("data-fragment")).get("c");
+  console.log("connector code words:", words, "path:", await tool.locator("#go").getAttribute("data-path"));
+  const [client] = await Promise.all([ctx.waitForEvent("page"), tool.locator("#go").click()]);
+  client.on("console", (m) => console.log("client console:", m.type(), m.text().slice(0, 200)));
+  client.on("pageerror", (e) => console.log("client pageerror:", e.message.slice(0, 200)));
+  client.on("requestfailed", (r) => console.log("client requestfailed:", r.url().slice(0, 80), r.failure()?.errorText));
+  client.on("request", (r) => requests.push({ url: r.url(), body: r.postData() ?? "", headers: r.headers(), frame: r.frame() === client.mainFrame() ? "client" : "vendor-frame" }));
+  await client.waitForLoadState("networkidle");
+  await client.getByRole("button", { name: /Yes, it/ }).click();
+  await client.waitForTimeout(1500);
+  const clientWords = (await client.locator(".big-words").innerText()).trim();
+  console.log("client code words:", clientWords, clientWords === words ? "(MATCH)" : "(MISMATCH)");
+  await client.getByRole("button", { name: /they match/ }).click();
+  await client.getByLabel("Your name").fill(NAME);
+  await client.getByRole("button", { name: "Save" }).click();
+  await client.waitForTimeout(6000);
+  await shot(client, "client-assessment");
+  const frameEl = client.locator("iframe.vendor-frame");
+  console.log("frame sandbox:", await frameEl.getAttribute("sandbox"), "src:", await frameEl.getAttribute("src"));
+  const f = client.frameLocator("iframe.vendor-frame");
+  await f.getByLabel(/Near the edges/).check();
+  await f.getByLabel(/Dragonfly nymphs/).check();
+  await f.getByLabel(/Water lilies/).check();
+  await f.getByLabel(/Frogs/).check();
+  await f.getByRole("spinbutton").fill("6");
+  await f.getByRole("textbox").fill("frog");
+  await shot(client, "client-assessment-filled");
+  await f.getByRole("button", { name: "Submit answers" }).click();
+  await client.waitForTimeout(4000);
+  await shot(client, "client-assessment-submitted");
+  console.log("frame says:", (await f.locator("main").innerText()).replace(/\s+/g, " "));
+  console.log("client says:", (await client.locator("[role=status]").last().innerText()).replace(/\s+/g, " "));
+  const storage = await client.evaluate(() => ({ cookies: document.cookie }));
+  console.log("client cookies:", JSON.stringify(storage.cookies));
+} catch (e) { console.log("ERR", e.message.split("\n")[0]); for (const p of ctx.pages()) await shot(p, "error"); }
+const byFrame = {};
+for (const r of requests) (byFrame[r.frame] ??= new Set()).add(new URL(r.url).host);
+for (const [k, v] of Object.entries(byFrame)) console.log(`${k} request hosts:`, [...v].join(", "));
+const norm = (s) => s.toUpperCase().replace(/[^A-Z2-7]/g, "");
+const leaks = requests.filter((r) => (code && (norm(r.url).includes(norm(code)) || norm(r.body).includes(norm(code)))) || r.url.includes(NAME) || r.body.includes(NAME) || JSON.stringify(r.headers).includes(NAME));
+const vendorReqs = requests.filter((r) => r.frame === "vendor-frame" && r.headers.origin !== undefined);
+console.log("requests:", requests.length, "leaks of code or name:", leaks.length, "referers:", requests.filter((r) => r.headers.referer).length,
+  "vendor-frame request origins:", [...new Set(vendorReqs.map((r) => r.headers.origin))].join(",") || "(none sent)");
+await browser.close();
