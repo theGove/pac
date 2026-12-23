@@ -16,14 +16,15 @@ export function createOperators({ db, egress, configured, registry = null, now =
 
   const api = {
     configured,
-    async refresh(id) {
+    /** @param {string} id @param {number} [registryMaxAgeMs] how old a cached registry may be */
+    async refresh(id, registryMaxAgeMs) {
       const cfg = configured.find((c) => c.id === id);
       const r = await egress(cfg.registry_url, { headers: { accept: 'application/json' } });
       if (!r.ok) throw new Error('registry_unavailable');
       let entry = await r.json();
       if (entry.operator_id !== id) throw new Error('registry_mismatch');
       if (registry) {
-        const reg = (await registry.load()).operator(id, now().toISOString().slice(0, 10));
+        const reg = (await registry.load(registryMaxAgeMs)).operator(id, now().toISOString().slice(0, 10));
         if (!reg) throw new Error('operator_not_in_registry');
         entry = {
           ...entry, course_mode_origin: reg.course_mode_origin, feed_endpoint: reg.feed_endpoint,
@@ -67,7 +68,7 @@ export function createOperators({ db, egress, configured, registry = null, now =
         // The operator may have moved its client (a new registry entry): read its entry again once
         // before refusing, instead of waiting for the cached one to expire.
         if (pinned && hash !== pinned) {
-          const fresh = await api.refresh(id).catch(() => null);
+          const fresh = await api.refresh(id, 0).catch(() => null);
           if (fresh?.client_manifest_url && fresh.client_manifest_url !== e.client_manifest_url) {
             e = fresh;
             hash = await fetchHash(e.client_manifest_url);

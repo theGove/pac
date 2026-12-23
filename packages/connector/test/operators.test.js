@@ -22,7 +22,13 @@ describe('operators', () => {
       const body = served[u.host];
       return body ? new Response(body) : new Response('gone', { status: 404 });
     });
-    const registry = { load: async () => ({ operator: () => ({ ...current, key_id: 'k', public_key: 'p' }) }) };
+    // Like the real one, the registry is cached until asked for a fresh copy (maxAge 0).
+    let cached = null;
+    const registry = { load: async (maxAge = 3600_000) => {
+      if (!cached || maxAge === 0) cached = { ...current };
+      const e = cached;
+      return { operator: () => ({ ...e, key_id: 'k', public_key: 'p' }) };
+    } };
     const pin = toHex(await sha256(utf8(manifest('2'))));
     const ops = createOperators({ db, egress, configured: [{ id: 'op', registry_url: 'https://op.test/operator.json', pinned_client_sha256: pin }], registry });
 
