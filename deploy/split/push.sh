@@ -12,8 +12,10 @@ CLIENT=${CLIENT_DIR:-/srv/pac/client}
 SPLIT="$(cd "$(dirname "$0")" && pwd)"
 
 send() { # host, then tar arguments: replaces those paths under $D
+  # --numeric-owner: the containers run as uid 1000, and a host user with the build user's name
+  # but another uid would otherwise take the files (and the key files are mode 600).
   h=$1; shift
-  sudo tar -cz "$@" | ssh "$h" "cd $D && sudo tar -xzpf -"
+  sudo tar -cz "$@" | ssh "$h" "cd $D && sudo tar -xzpf - --numeric-owner"
 }
 for h in "$OPERATOR_SSH" "$SCORER_SSH"; do
   ssh "$h" "sudo mkdir -p $D/out/keys && sudo mkdir -p $D/data && sudo chown 1000:1000 $D/data"
