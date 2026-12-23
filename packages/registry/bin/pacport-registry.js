@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fromB64u, newSigningKey, toB64u, keyId, publicKeyFor } from '@pacport/core';
-import { countersign, makeEntry, openRegistry, signList } from '../src/index.js';
+import { canonicalJson, countersign, makeEntry, openRegistry, signList } from '../src/index.js';
 import { buildLog, openLog, witnessCheckpoint, witnessVerifierKey } from '../src/log.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -46,7 +46,15 @@ try {
   } else if (cmd === 'countersign') {
     const signed = JSON.parse(readFileSync(p[0], 'utf8'));
     const steward = readKey(o['steward-key']);
-    const entries = loadList(o.list).filter((e) => e.entry.id !== signed.entry.id);
+    const listed = loadList(o.list);
+    // An identical entry stays where it is, so rebuilding a list from the same entries keeps the log's order.
+    if (listed.some((e) => canonicalJson(e.entry) === canonicalJson(signed.entry))) {
+      console.log(`unchanged ${signed.entry.id}`);
+      process.exit(0);
+    }
+    // A changed entry for the same key replaces it. That rewrites history, so `log` will refuse it:
+    // to change a registered key's fields, register a new key and revoke the old one.
+    const entries = listed.filter((e) => e.entry.id !== signed.entry.id);
     entries.push(countersign(signed, steward));
     await writeList(o.list, entries, steward);
     console.log(`added ${signed.entry.id}`);

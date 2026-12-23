@@ -94,4 +94,3 @@ What is built, and what is not yet, is in [implementation-notes.md](implementati
 - Who is the steward organization, and when do the repositories move there?
 - The specification choices listed in [implementation-notes.md](implementation-notes.md) need decisions before v1.
 - Word lists v1 need a human review and a blocklist before they are frozen.
-- The test deployment's vendor uses a temporary `sslip.io` host name until it has a DNS name of its own.

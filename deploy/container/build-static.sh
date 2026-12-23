@@ -17,11 +17,32 @@ mkdir -p /out/registry
 [ -f /out/keys/vendor.json ] || node $R keygen /out/keys/vendor.json >/dev/null
 STEWARD_KEY=$(node -p "JSON.parse(require('fs').readFileSync('/out/keys/steward.json','utf8')).public")
 L=/out/registry/registry.json.new
-rm -f $L
+# Start from the published list: the log only grows, so earlier entries stay, in their order.
+if [ -f /out/registry/registry.json ]; then cp /out/registry/registry.json $L; else rm -f $L; fi
+# A registered entry can't be changed. When the vendor moves to a new origin, it gets a new key
+# registered at the new origin, and the old key is revoked from today (what it signed before stays valid).
+OLD_ORIGIN=$(node -e "
+  const fs = require('fs'), crypto = require('crypto');
+  if (!fs.existsSync('$L')) process.exit(0);
+  const pub = Buffer.from(JSON.parse(fs.readFileSync('/out/keys/vendor.json', 'utf8')).public, 'base64url');
+  const kid = crypto.createHash('sha256').update(pub).digest('hex');
+  const e = JSON.parse(fs.readFileSync('$L', 'utf8')).list.entries.map((s) => s.entry).find((e) => e.type === 'vendor_key' && e.key_id === kid);
+  if (e) console.log(e.origin + ' ' + kid);")
+VENDOR_FROM=2026-12-01
+[ -f /out/keys/vendor-valid-from.txt ] && VENDOR_FROM=$(cat /out/keys/vendor-valid-from.txt)
+if [ -n "$OLD_ORIGIN" ] && [ "${OLD_ORIGIN%% *}" != "$VENDOR_URL" ]; then
+  OLD_KID=${OLD_ORIGIN#* }
+  TODAY=$(date -u +%Y-%m-%d)
+  mv /out/keys/vendor.json /out/keys/vendor-retired-$(echo $OLD_KID | cut -c1-16).json
+  node $R keygen /out/keys/vendor.json >/dev/null
+  echo $TODAY > /out/keys/vendor-valid-from.txt
+  VENDOR_FROM=$TODAY
+  node $R revoke $OLD_KID --from $TODAY --reason "superseded: vendor moved to $VENDOR_URL" --steward-key /out/keys/steward.json --list $L
+fi
 node $R entry operator --key-file /operator-data/operator-key.json --valid-from 2026-12-01 \
   --field operator_id=dev-operator --field "name=PacPort development operator" --field "course_mode_origin=$CLIENT_URL" \
   --field "feed_endpoint=$OPERATOR_URL" --field "client_manifest_url=$CLIENT_URL/.well-known/pac/client-release.json" > /tmp/op.json
-node $R entry vendor_key --key-file /out/keys/vendor.json --valid-from 2026-12-01 \
+node $R entry vendor_key --key-file /out/keys/vendor.json --valid-from $VENDOR_FROM \
   --field vendor_id=pacport-sample-vendor --field "name=PacPort sample vendor" --field "origin=$VENDOR_URL" > /tmp/vendor.json
 node $R entry publisher_key --key-file /out/keys/publisher.json --valid-from 2026-12-01 \
   --field publisher_id=pacport-sample --field "name=PacPort sample publisher" > /tmp/pub.json
