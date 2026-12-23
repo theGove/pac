@@ -6,3 +6,6 @@ deploy/container/out
 packages/client/dist
 examples/keys
 examples/bundles
+deploy/split/.env
+deploy/split/out
+deploy/split/operator-data
