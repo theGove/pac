@@ -266,7 +266,7 @@ async function check(course, n, vendorId, checkId) {
   let m;
   try { m = await loadManifest(course.book, course.edition); } catch { return fail(S.offline); }
   const t = m.toc.find((c) => c.chapter === n);
-  await scoredFrame(course, { vendorId, assessmentId: checkId, title: t ? S.checkFor(t.title) : S.takeCheck, back: () => chapter(course, n),
+  await scoredFrame(course, { vendorId, assessmentId: checkId, title: t ? S.checkFor(t.title) : S.takeCheck, back: () => chapter(course, n), backLabel: S.backToChapter,
     onSubmitted: async (score) => {
       if (!score) return;
       const prev = course.checks[checkId];
@@ -325,7 +325,7 @@ async function scoredFrame(course, o) {
   };
   addEventListener('message', onMessage);
   mount(header(course), h('main', { class: 'reader' },
-    h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); removeEventListener('message', onMessage); o.back(); } }, `← ${S.back}`)),
+    h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); removeEventListener('message', onMessage); o.back(); } }, `← ${o.backLabel ?? S.back}`)),
     h('h1', {}, o.title),
     o.byline && h('p', { class: 'muted' }, o.byline),
     frame, status));

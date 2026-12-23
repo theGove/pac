@@ -31,6 +31,7 @@ export const S = {
   scored: 'Your score also goes to your school.',
   submit: 'Submit answers',
   back: 'Back to course',
+  backToChapter: 'Back to the chapter',
   settings: 'Settings',
   notYou: 'Not you? Remove everything from this device',
   removeCourse: 'Remove this course from this device',
