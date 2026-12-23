@@ -108,6 +108,11 @@ Each of these needs a decision in the specification before v1; until then this i
     witness is configured. `pacport-registry witness` is a witness that reads the whole log and checks it extends
     the checkpoint it last cosigned, instead of serving the C2SP witness API with consistency proofs. The test
     deployment runs one, under the steward's control, so it shows the format but not independence.
+28. **Changing a registered key's details.** A logged entry can't be changed, so a vendor that moves to a new
+    origin registers a new key there and the steward revokes the old key from that day; results the old key
+    signed before then stay valid. The connector caches the registry for an hour, and fetches it again (once a
+    sync) when a record names a key it doesn't know, so a new key works at once. The test deployment's build
+    does this when `VENDOR_URL` changes.
 
 ## Not done yet
 

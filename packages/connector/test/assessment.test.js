@@ -168,4 +168,28 @@ describe('vendor assessment end to end', () => {
     expect(scores).toEqual([expect.objectContaining({ lineitem: '31', userId: 'student-9', scoreGiven: 75, scoreMaximum: 100 })]);
     expect(new Set(outbound)).toEqual(new Set(['operator.test', 'lms.test'])); // never the vendor
   });
+
+  it('a vendor key registered after the connector cached the registry is picked up at once', async () => {
+    await conn.syncAll(); // the registry is now cached, and fresh for an hour
+    // The vendor rotates its key: the new key is added to the log and the old one revoked from today.
+    const newKey = core.newSigningKey(), today = new Date().toISOString().slice(0, 10);
+    const entries = [...registryDoc.list.entries,
+      countersign(await makeEntry('revocation', steward.secret, { revoked_key_id: await core.keyId(vendorKey.pub), revoked_from: today, reason: 'rotated' }, today), steward.secret),
+      countersign(await makeEntry('vendor_key', newKey.secret, { vendor_id: 'sample-vendor', name: 'Sample Vendor', origin: VENDOR }, today), steward.secret)];
+    registryDoc = await signList(entries, steward.secret, today);
+    registryView = await openRegistry(registryDoc, steward.pub);
+    const logFiles = buildLog(entries, { origin: 'registry.test', stewardSecret: steward.secret });
+    logFiles.set('checkpoint', cosignCheckpoint(/** @type {string} */ (logFiles.get('checkpoint')), { name: 'witness.test', secret: witness.secret }));
+    for (const [path, body] of logFiles) { mkdirSync(dirname(join(registryLogDir, path)), { recursive: true }); writeFileSync(join(registryLogDir, path), body); }
+    const vendor = await createVendor({ vendorId: 'sample-vendor', secret: newKey.secret, registry: async () => registryView, fetch: baseFetch });
+    vendorApp = createVendorApp({ vendor, assessments: vendorAssessments, staticFiles: { 'frame.html': st('frame.html'), 'frame.js': st('frame.js'), 'frame.css': st('frame.css') } });
+
+    const k = await core.deriveProfile(code);
+    const body = { lookup_id: k.lookupId, vendor_id: 'sample-vendor', assessment_id: 'pond-quiz-1', assess_pub: core.toB64u(assessKeys.pub) };
+    const a = await (await postTo(operator, `${OPS}/authorizations`, { ...body, signature: core.signCanonical({ action: 'authorize', ...body }, k.signSecret) })).json();
+    const answers = [{ id: 'q1', value: 1 }, { id: 'q2', value: [3, 0, 1] }, { id: 'q3', value: 6 }, { id: 'q4', value: 'pike' }];
+    expect(await (await postTo(vendorApp, `${VENDOR}/pac/v1/answers`, { authorization: a.authorization, answers })).json()).toEqual({ status: 'received' });
+    const out = await conn.syncAll();
+    expect(out['dev-operator']).toMatchObject({ stored: 1, failed: 0 });
+  });
 });

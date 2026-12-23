@@ -96,7 +96,8 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
     async syncOperator(operatorId) {
       const entry = await operators.entry(operatorId);
       const entryKey = entry.auth_key?.public_key ? fromB64u(entry.auth_key.public_key) : null;
-      const reg = registry ? await registry.load() : null;
+      let reg = registry ? await registry.load() : null;
+      let refreshed = false; // the cached registry is fetched again at most once a sync
       const enrollments = await db.prepare('SELECT * FROM enrollments WHERE operator_id = ?').all(operatorId);
       const byLookup = new Map(enrollments.map((e) => [e.lookup_id, e]));
       const prefixes = [...new Set(enrollments.map((e) => e.lookup_id.slice(0, PREFIX_LENGTH)))].sort();
@@ -114,8 +115,19 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
           if (e.retired_on && rec.date >= e.retired_on) { stats.ignored++; continue; }
           try {
             if (!keyCache.has(e.id)) keyCache.set(e.id, await deriveProfile(await codes.codeFor(e)));
-            const { type, payload } = rec.kind === 'assessment' ? await decodeAssessment(rec, e, reg)
-              : decode(rec, keyCache.get(e.id), operatorKeyFor(rec, operatorId, reg, entryKey));
+            const decodeOne = () => (rec.kind === 'assessment' ? decodeAssessment(rec, e, reg)
+              : decode(rec, keyCache.get(e.id), operatorKeyFor(rec, operatorId, reg, entryKey)));
+            let decoded;
+            try {
+              decoded = await decodeOne();
+            } catch (err) {
+              // A key registered since the cache was fetched (a vendor's new key, say): fetch the registry and try again.
+              if (err.message !== 'unknown_key' || refreshed || !registry) throw err;
+              refreshed = true;
+              reg = await registry.refresh();
+              decoded = await decodeOne();
+            }
+            const { type, payload } = decoded;
             const r = await insert.run(e.id, rec.lookup_id, rec.seq, rec.kind, type, JSON.stringify(payload), rec.date, today());
             if (r.changes) stats.stored++;
           } catch (err) {
