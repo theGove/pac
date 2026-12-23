@@ -92,5 +92,5 @@ What is built, and what is not yet, is in [implementation-notes.md](implementati
 ## Open questions
 
 - Who is the steward organization, and when do the repositories move there?
-- The 28 places where the draft specification was silent were written into it on December 23, 2026 (see [implementation-notes.md](implementation-notes.md)). Still open before v1: two independent witnesses, the final read of the word lists, and the scorer proposal (`pac-scorer.md` in ed-tech-design).
+- The 28 places where the draft specification was silent were written into it on December 23, 2026 (see [implementation-notes.md](implementation-notes.md)). Still open before v1: two independent witnesses, the final read of the word lists, and the [scorer proposal](https://github.com/technology-learning-company/ed-tech-design/blob/master/pac-scorer.md).
 - Word lists v1 had a first review on December 23, 2026 (look-alikes, sensitive words, basic colors, a wildcard blocklist). The homophone rule was narrowed the same day to words that could fill the same slot, which let everyday words (bear, deer, horse, pear, bread) replace most obscure ones in `nouns1`; 22 less familiar words remain. A final read comes before freezing.
