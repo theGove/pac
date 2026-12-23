@@ -138,6 +138,10 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 - **Withdrawing a package.** A revocation whose `revoked_key_id` is the package ID.
 - **Billing.** The scorer counts usage per package and month (`GET /pac/v1/usage` with a bearer token). Item
   statistics (over at least 20 results) are not built.
+- **Key changes and packages.** A package entry's ID (`scoring_package:<vendor>:<package>`) names the package but
+  not the key that signs it, and the entry is valid only while that key is. So when a vendor's key changes, its
+  packages need new versions to be registered again: the test deployment's checks went to version 2 when the
+  operator moved. Whether the ID should include the key is an open question for the specification.
 - **Hosting.** The scorer runs as a Node container. A Workers scorer would deploy each package as its own Worker,
   because Workers cannot compile WebAssembly sent at run time; not built.
 

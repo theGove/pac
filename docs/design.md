@@ -94,7 +94,7 @@ show where the parties are separated, not that they are independent. How to conn
 | 2026-12-22 | Milestone 1 (core, vectors, cross-check) and milestone 2 (Canvas connector, client, `pacport-csv`) built and tested end to end against a real Canvas |
 | 2026-12-22 | Milestone 3, first part: registry (as a signed list), vendor SDK, sample vendor, assessments through option A; a vendor quiz graded in Canvas end to end |
 | 2026-12-23 | Scorers, phase A: the scorer role and P8 in the specification; scoring packages, the shared runner, a stock module built from AssemblyScript, the scorer service; comprehension checks moved off the dev operator; registry entries for scorers and packages; scorer conformance checks |
-| 2026-12-23 | The test deployment split across three machines: the operator and client, and the scorer and sample vendor, each moved to their own server (`deploy/split`); keys and names unchanged |
+| 2026-12-23 | The test deployment split across three machines: the operator and client, and the scorer and sample vendor, each moved to their own server (`deploy/split`). The operator and client then moved to `privacourse.com` names and the scorer to a `usemycloud.org` name, with new keys (the old ones revoked); the connector now re-reads a moved operator's entry at once |
 | 2026-12-22 | Most of milestone 4: the registry log on tiles with witness cosignatures; publisher, vendor and operator keys from it; JSON Schemas; conformance suite v1 for operators, vendors, client releases and connectors; a Workers adapter for the connector; the edition prompt and retention |
 
 What is built, and what is not yet, is in [implementation-notes.md](implementation-notes.md).
