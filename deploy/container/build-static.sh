@@ -101,8 +101,8 @@ node $R witness /out/registry/log --steward-public="$STEWARD_KEY" --origin "$REG
 WITNESSES="$WITNESS_NAME=$(node -p "JSON.parse(require('fs').readFileSync('/out/keys/witness.json','utf8')).public")"
 echo "$WITNESSES" > /out/registry/witnesses.txt
 node $R verify-log /out/registry/log --steward-public="$STEWARD_KEY" --origin "$REGISTRY_ORIGIN" --witness="$WITNESSES"
-chmod a+r /out/keys/vendor.json
-[ -f /out/keys/scorer.json ] && chmod a+r /out/keys/scorer.json
+# The vendor and scorer run as uid 1000 (node), like the operator: only they read their keys.
+for k in vendor scorer; do [ -f /out/keys/$k.json ] && chown 1000:1000 /out/keys/$k.json && chmod 600 /out/keys/$k.json; done
 # No publisher keys are built in: the client takes them from the registry log, through the operator's mirror.
 STEWARD_KEY="$STEWARD_KEY" REGISTRY_ORIGIN="$REGISTRY_ORIGIN" WITNESSES="$WITNESSES" \
 OPERATOR_KEY_FILE=$OPK OUT_DIR=/out/client SOURCE_DATE_EPOCH=0 \

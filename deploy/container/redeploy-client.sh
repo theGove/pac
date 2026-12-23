@@ -5,8 +5,8 @@ cd "$(dirname "$0")"
 git -C ../.. pull -q
 export SOURCE_COMMIT="$(git -C ../.. rev-parse HEAD)"
 docker build -q -f Dockerfile -t pacport ../.. >/dev/null 2>&1
-# On the build host of a split deployment (deploy/split) set SERVICES=connector: the operator runs elsewhere.
-docker compose up -d ${SERVICES:-operator connector} >/dev/null 2>&1
+# For a split deployment use deploy/split/steward.sh and university.sh instead.
+docker compose up -d operator connector >/dev/null 2>&1
 docker compose run --rm build | tail -1
 sudo rm -rf /srv/pac/client.new && sudo cp -r out/client /srv/pac/client.new && sudo chmod -R a+rX /srv/pac/client.new
 sudo rm -rf /srv/pac/client && sudo mv /srv/pac/client.new /srv/pac/client

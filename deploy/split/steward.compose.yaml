@@ -1,0 +1,21 @@
+# Steward host of a split test deployment: the build job that makes the course-mode client, the sample
+# bundle, the scoring packages and the steward-signed registry and log (with a test witness's
+# cosignature). steward.sh runs it, then push.sh sends the results to the operator and scorer hosts.
+# Settings come from .env (see split.env.example). The test keys of every party are made and kept
+# here, in ./out/keys and ./operator-data: in a real deployment each party makes its own.
+services:
+  build:
+    image: pacport
+    user: root
+    environment:
+      OPERATOR_API: https://${OPERATOR_HOST:?set OPERATOR_HOST}
+      OPERATOR_URL: https://${OPERATOR_HOST}
+      CLIENT_URL: https://${CLIENT_HOST:?set CLIENT_HOST}
+      VENDOR_URL: https://${VENDOR_HOST:?set VENDOR_HOST}
+      SCORER_URL: https://${SCORER_HOST:?set SCORER_HOST}
+      REGISTRY_ORIGIN: ${REGISTRY_ORIGIN:-pacport-test-registry}
+      SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}
+    volumes:
+      - ./out:/out
+      - ./operator-data:/operator-data
+    entrypoint: ["sh", "/app/deploy/container/build-static.sh"]

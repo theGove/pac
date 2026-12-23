@@ -1,15 +1,15 @@
 #!/bin/sh
-# Copies the image and the built files from the build host to the two hosts of a split deployment
-# and restarts their services. Run it on the build host after deploy/container/redeploy-client.sh.
+# Copies the image and the built files from the steward host to the two hosts of a split deployment
+# and restarts their services. steward.sh runs it after the build job.
 #   OPERATOR_SSH=user@operator-host SCORER_SSH=user@scorer-host sh deploy/split/push.sh
 # Both users need passwordless sudo; the hosts keep their files in $SPLIT_DIR (default /opt/pac).
 # Caddy is recreated each time: its bind mounts would otherwise keep the replaced folders and files.
 set -eu
 : "${OPERATOR_SSH:?set OPERATOR_SSH}" "${SCORER_SSH:?set SCORER_SSH}"
 D=${SPLIT_DIR:-/opt/pac}
-OUT="$(cd "$(dirname "$0")/../container" && pwd)/out"
-CLIENT=${CLIENT_DIR:-/srv/pac/client}
 SPLIT="$(cd "$(dirname "$0")" && pwd)"
+OUT=${OUT_DIR:-$SPLIT/out}
+CLIENT=${CLIENT_DIR:-$OUT/client}
 
 send() { # host, then tar arguments: replaces those paths under $D
   # --numeric-owner: the containers run as uid 1000, and a host user with the build user's name
