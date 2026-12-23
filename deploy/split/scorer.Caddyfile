@@ -1,0 +1,7 @@
+# Sites of the scorer host.
+{$VENDOR_HOST} {
+	reverse_proxy 127.0.0.1:8789
+}
+{$SCORER_HOST} {
+	reverse_proxy 127.0.0.1:8790
+}

@@ -1,0 +1,39 @@
+# Operator host of a split test deployment: the dev operator, its registry log mirror and the
+# course-mode client (static files served by Caddy). Settings come from .env (see split.env.example).
+# The built files (out/bundles, out/registry, client) are copied here by push.sh.
+services:
+  operator:
+    image: pacport
+    restart: unless-stopped
+    command: ["node", "packages/dev-operator/src/server.js"]
+    environment:
+      DATA_DIR: /data
+      PUBLIC_URL: https://${OPERATOR_HOST:?set OPERATOR_HOST}
+      COURSE_MODE_ORIGIN: https://${CLIENT_HOST:?set CLIENT_HOST}
+      CLIENT_MANIFEST_URL: https://${CLIENT_HOST}/.well-known/pac/client-release.json
+      BUNDLES_DIR: /bundles
+      REGISTRY_FILE: /registry/registry.json
+      STEWARD_KEY_FILE: /registry/steward-public.txt
+      REGISTRY_LOG_DIR: /registry/log
+      PORT: "8788"
+    volumes:
+      - ./data:/data
+      - ./out/bundles:/bundles:ro
+      - ./out/registry:/registry:ro
+    ports: ["127.0.0.1:8788:8788"]
+    mem_limit: 256m
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      OPERATOR_HOST: ${OPERATOR_HOST}
+      CLIENT_HOST: ${CLIENT_HOST}
+      VENDOR_HOST: ${VENDOR_HOST:?set VENDOR_HOST}
+      SCORER_HOST: ${SCORER_HOST:?set SCORER_HOST}
+    volumes:
+      - ./operator.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-data:/data
+      - ./client:/srv/client:ro
+    mem_limit: 128m
