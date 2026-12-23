@@ -93,4 +93,4 @@ What is built, and what is not yet, is in [implementation-notes.md](implementati
 
 - Who is the steward organization, and when do the repositories move there?
 - The specification choices listed in [implementation-notes.md](implementation-notes.md) need decisions before v1.
-- Word lists v1 had a first review on December 23, 2026 (look-alikes, sensitive words, basic colors, a wildcard blocklist). About 80 obscure animals, plants and foods remain in `nouns1` because most everyday replacements are homophones (bear, deer, horse, pear); a decision on that rule, and a final read, come before freezing.
+- Word lists v1 had a first review on December 23, 2026 (look-alikes, sensitive words, basic colors, a wildcard blocklist). The homophone rule was narrowed the same day to words that could fill the same slot, which let everyday words (bear, deer, horse, pear, bread) replace most obscure ones in `nouns1`; 22 less familiar words remain. A final read comes before freezing.

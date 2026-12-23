@@ -117,7 +117,7 @@ Each of these needs a decision in the specification before v1; until then this i
 ## Not done yet
 
 - A deployed Workers connector, and Queues for large feeds (the Cron Trigger runs one sync at a time).
-- Replacing the obscure words left in `nouns1`, a final read of the lists, and freezing word lists v1 and the schemas.
+- A final read of the word lists (22 less familiar words remain in `nouns1`), and freezing word lists v1 and the schemas.
 - Inside checks for connectors (egress, retention, code storage) need an operator's cooperation or an audit; the suite checks only what is reachable from outside.
 - Independent witnesses, the C2SP witness API (add-checkpoint with consistency proofs), and proofs for verifiers that do not read the whole log.
 - Option C (item API over OHTTP), independent verification of reproducible builds (CI checks only that two builds match), phase 2 blind tokens, the

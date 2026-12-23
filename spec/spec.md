@@ -165,7 +165,8 @@ A three-word phrase such as "Blue Otter Lantern," derived from the code, lets a 
 
 - Three lists of exactly 1,024 words each, so each word comes from an exact 10-bit slice with no bias.
 - Concrete, friendly, easy to picture: colors, animals, everyday objects.
-- No homophones, near-identical spellings, hard spellings, or offensive, sad or medical words.
+- No word that sounds like another word that could fill the same place in a phrase: another adjective for the first word, another animal, plant or food for the second, another object or place for the third. Homophones of other kinds of word are allowed, because the slot makes them clear: "bear" is fine as an animal although "bare" sounds the same.
+- No near-identical spellings of words of the same kind, no hard spellings, and no offensive, sad or medical words.
 - A published blocklist of combinations that read badly together. An entry can use `*` for any word, so one entry blocks a bad pair with every third word.
 
 ### Versioning and test vectors

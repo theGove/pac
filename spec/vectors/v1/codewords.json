@@ -8,10 +8,10 @@
       "attempt": 0,
       "words": [
         "rural",
-        "hawk",
+        "harrier",
         "steam"
       ],
-      "phrase": "Rural Hawk Steam"
+      "phrase": "Rural Harrier Steam"
     },
     {
       "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
@@ -19,10 +19,10 @@
       "attempt": 0,
       "words": [
         "nocturnal",
-        "saguaro",
+        "sagebrush",
         "airliner"
       ],
-      "phrase": "Nocturnal Saguaro Airliner"
+      "phrase": "Nocturnal Sagebrush Airliner"
     },
     {
       "code": "ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
@@ -30,10 +30,10 @@
       "attempt": 0,
       "words": [
         "heartfelt",
-        "terrier",
+        "tetra",
         "streetcar"
       ],
-      "phrase": "Heartfelt Terrier Streetcar"
+      "phrase": "Heartfelt Tetra Streetcar"
     },
     {
       "code": "23456723456723456723456723",
@@ -41,15 +41,15 @@
       "attempt": 0,
       "words": [
         "cozy",
-        "starling",
+        "stingray",
         "ridge"
       ],
-      "phrase": "Cozy Starling Ridge"
+      "phrase": "Cozy Stingray Ridge"
     }
   ],
   "blocklist_retry": {
     "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
-    "extra_blocked_phrase": "nocturnal saguaro airliner",
+    "extra_blocked_phrase": "nocturnal sagebrush airliner",
     "attempt": 1,
     "words": [
       "airborne",
@@ -63,7 +63,7 @@
     "attempt": 1,
     "words": [
       "sprinting",
-      "albatross",
+      "alfalfa",
       "roller"
     ]
   }
