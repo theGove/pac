@@ -119,7 +119,17 @@ export async function createConnector(o) {
   // ---- launches
   async function studentLaunch(l, p) {
     const operatorId = operatorFor();
-    const client = await operators.clientStatus(operatorId).catch(() => ({ ok: false, sha256: null }));
+    // A client or registry that can't be reached is an outage, not a mismatch: say so, so nobody
+    // goes looking for a version problem.
+    let unreachable = null;
+    const client = await operators.clientStatus(operatorId).catch((err) => {
+      unreachable = err?.message ?? String(err);
+      return { ok: false, sha256: null };
+    });
+    if (unreachable) {
+      await audit('system', 'client_unreachable', { operator: operatorId, error: unreachable });
+      return errorPage('Course mode can\'t be reached right now. Please try again in a few minutes, and tell your instructor if it keeps happening.', 503);
+    }
     if (!client.ok) {
       await audit('system', 'client_pin_mismatch', { operator: operatorId, sha256: client.sha256 ?? null });
       return errorPage('Course mode is unavailable right now because its software did not match the version your school approved. Please tell your instructor.', 503);

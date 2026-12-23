@@ -24,7 +24,7 @@ await buildBundle(bookSrc, join(bundles, 'pond-life', '1.0'), { publisherId: 'te
 await signBundle(join(bundles, 'pond-life', '1.0'), core.newSigningKey().secret);
 const checks = JSON.parse((await import('node:fs')).readFileSync(new URL('../../dev-operator/data/checks.json', import.meta.url), 'utf8'));
 
-let lmsKeys, conn, operator, scores = [], tokenRequests = [], outbound = [];
+let lmsKeys, conn, operator, scores = [], tokenRequests = [], outbound = [], clientDown = false;
 
 async function lmsHandler(req) {
   const u = new URL(req.url);
@@ -46,7 +46,7 @@ const route = (req) => {
   outbound.push(host);
   if (host === 'lms.test') return lmsHandler(req);
   if (host === 'operator.test') return operator(req);
-  if (host === 'client.test') return new Response('{"format":"pac-client-release/1"}');
+  if (host === 'client.test') return clientDown ? new Response('down', { status: 502 }) : new Response('{"format":"pac-client-release/1"}');
   throw new Error('unrouted ' + host);
 };
 const baseFetch = (url, init) => route(new Request(url, init));
@@ -217,6 +217,22 @@ describe('connector end to end', () => {
       'https://purl.imsglobal.org/spec/lti/claim/context': { id: 'course-A' }, 'https://purl.imsglobal.org/spec/lti/claim/resource_link': { id: 'rl-1' },
       'https://purl.imsglobal.org/spec/lti/claim/custom': contentItem.custom }, other);
     expect(r.status).toBe(503);
-    expect(await r.text()).not.toMatch(/data-fragment/);
+    const html = await r.text();
+    expect(html).toMatch(/did not match the version your school approved/);
+    expect(html).not.toMatch(/data-fragment/);
+  });
+
+  it('says the client can\'t be reached, not that it does not match, when it is down', async () => {
+    const other = await globalThis.__makeConn(core.toHex(await core.sha256(core.utf8('{"format":"pac-client-release/1"}'))));
+    clientDown = true;
+    try {
+      const r = await launch({ sub: 'student-2', [MT]: 'LtiResourceLinkRequest', 'https://purl.imsglobal.org/spec/lti/claim/roles': LEARNER,
+        'https://purl.imsglobal.org/spec/lti/claim/context': { id: 'course-A' }, 'https://purl.imsglobal.org/spec/lti/claim/resource_link': { id: 'rl-1' },
+        'https://purl.imsglobal.org/spec/lti/claim/custom': contentItem.custom }, other);
+      expect(r.status).toBe(503);
+      const html = await r.text();
+      expect(html).toMatch(/can(&#39;|')t be reached right now/);
+      expect(html).not.toMatch(/did not match|data-fragment/);
+    } finally { clientDown = false; }
   });
 });
