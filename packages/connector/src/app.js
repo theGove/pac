@@ -177,7 +177,7 @@ ${pending.map((x) => `<tr><td>${esc(x.title ?? x.book)}${x.chapter ? `, chapter 
 <p>Assessment ${esc(p.assessment)} from ${esc(p.vendor)}.</p>
 <table><tr><th>Students with a code in this course</th><td>${enrolled}</td></tr>
 <tr><th>Results received</th><td>${results.length}${avg != null ? ` (average ${avg}%)` : ''}</td></tr>
-<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync.' : 'Not graded.'}</td></tr></table>
+<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync. Students may retake; the best score counts.' : 'Not graded.'}</td></tr></table>
 ${sync}
 <p class="muted">Each result is signed by the vendor and checked against the vendor key registry. The vendor never learns who the student is.</p>`);
     }
@@ -190,7 +190,7 @@ ${sync}
 <table><tr><th>Students with a code in this course</th><td>${enrolled}</td></tr>
 <tr><th>Chapter completions received</th><td>${completed}</td></tr>
 <tr><th>Comprehension checks received</th><td>${checks.length}${avg != null ? ` (average ${avg}%)` : ''}</td></tr>
-<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync.' : 'Not graded.'}</td></tr></table>
+<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync. Students may retake; the best score counts.' : 'Not graded.'}</td></tr></table>
 ${sync}
 <p class="muted">Results arrive from the operator's encrypted feed. Students see the same reading in course mode; this page shows only totals.</p>`);
   }
@@ -214,7 +214,7 @@ ${cat.assessments.map((a) => `<label><input type="${type}" name="item" value="${
 </fieldset>` : '';
     return page('Add a PAC reading', `<h1>Add a reading or assessment</h1>
 <form method="post" action="/lti/deeplink/submit"><input type="hidden" name="dl" value="${id}">${opts}${assessments}
-<label><input type="checkbox" name="graded" value="1"${settings.accept_lineitem === false ? ' disabled' : ' checked'}> Graded: the comprehension check score, or completion if the chapter has no check; for assessments, the vendor's score</label>
+<label><input type="checkbox" name="graded" value="1"${settings.accept_lineitem === false ? ' disabled' : ' checked'}> Graded: the comprehension check score, or completion if the chapter has no check; for assessments, the vendor's score. Students may retake as often as they like, and the best score counts.</label>
 <p><button class="primary">Add to course</button></p></form>
 <p class="muted">A placement names only the book, edition and chapter, or the vendor and assessment. It holds no codes or student data, and it keeps working if your school changes operators.</p>`);
   }

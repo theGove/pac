@@ -218,13 +218,15 @@ export function buildLog(entries, { origin, stewardSecret }) {
  * @param {{ fetchFile: (path: string) => Promise<Uint8Array|string>, origin: string, stewardPub: Uint8Array,
  *   previous?: { size: number, root: string }, witnesses?: { name: string, pub: Uint8Array }[], quorum?: number }} o
  *   previous: the last checkpoint accepted (root base64). witnesses and quorum: accept the checkpoint
- *   only when at least quorum of these witnesses cosigned it (quorum defaults to 1 when witnesses are given).
+ *   only when at least quorum of these witnesses cosigned it (by default 2 when three or more witnesses are
+ *   listed, 1 when one or two are).
  */
 export async function openLog(o) {
   const cpRaw = await o.fetchFile('checkpoint');
   const cpText = typeof cpRaw === 'string' ? cpRaw : fromUtf8(cpRaw);
   const cp = verifyCheckpoint(cpText, o.origin, o.stewardPub);
-  const quorum = o.quorum ?? (o.witnesses?.length ? 1 : 0);
+  const n = o.witnesses?.length ?? 0;
+  const quorum = o.quorum ?? (n >= 3 ? 2 : n ? 1 : 0); // spec: Registry log format, Witnesses
   const cosigned = o.witnesses?.length ? verifyCosignatures(cpText, o.witnesses) : [];
   if (cosigned.length < quorum) throw new PacError('invalid_checkpoint', `cosigned by ${cosigned.length} of the ${quorum} witnesses required`);
   if (o.previous && cp.size < o.previous.size) throw new PacError('invalid_checkpoint', 'the log shrank');

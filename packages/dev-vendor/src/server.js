@@ -2,7 +2,7 @@
 // Environment: PORT, VENDOR_ID, VENDOR_KEY_FILE ({ secret } base64url; made if missing), STEWARD_KEY
 // (base64url) or STEWARD_KEY_FILE, ASSESSMENTS_FILE, and the registry: REGISTRY_LOG_URL with REGISTRY_ORIGIN
 // (the tlog-tiles log, or a mirror of it), or REGISTRY_URL (the signed list). With the log, REGISTRY_WITNESSES
-// (name=base64url,...) or REGISTRY_WITNESSES_FILE, and REGISTRY_WITNESS_QUORUM (default 1), require cosignatures.
+// (name=base64url,...) or REGISTRY_WITNESSES_FILE, and REGISTRY_WITNESS_QUORUM (default 2 with three or more witnesses, else 1), require cosignatures.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fromB64u, keyId, newSigningKey, toB64u } from '@pacport/core';
 import { openRegistry } from '@pacport/registry';

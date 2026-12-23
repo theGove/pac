@@ -15,7 +15,7 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; key validity by date; the registry as a C2SP `tlog-tiles` log with a signed-note checkpoint and witness cosignatures (checked against the RFC 6962 reference roots and the C2SP signed-note example), and as a signed list; `pacport-registry` CLI |
 | `@pacport/vendor-sdk` | Verifies operator authorizations against the registry (kid, aud, expiry, replay), seals and signs results, returns them to the issuing operator |
 | JSON Schemas v1 | Draft, in `spec/schemas/v1`: record plaintexts, feed records, authorization claims, result returns, registry entries and list, snapshot index, client release and bundle manifests |
-| `@pacport/conformance` | Draft suite v1: schema validation, 28 black-box checks of an operator API (`pacport-conformance operator <url>`) and 19 of an option A vendor, driven through a cooperating operator (`pacport-conformance vendor <operator-url>`: frame-ancestors, CORS for the opaque origin, forged, altered and replayed authorizations, no answer key in items, the returned result sealed, signed by a registered key and anonymous), and 16 of an operator's client release (`pacport-conformance client <operator-url>`: signed canonical manifest naming its source commit, served files matching it, CSP limiting scripts to the origin, connections to the operator API and frames to registered vendors, no referrer, nothing from other hosts). and 17 outside checks of a university connector (`pacport-conformance connector <url>`: public tool key only, anonymous Canvas configuration, unregistered platforms and forged or unsigned launches refused, staff and admin guards, security headers, no cross-origin reads). Run in CI against the dev operator, sample vendor, a fresh client build and a fresh connector, and passing against the test deployment |
+| `@pacport/conformance` | Draft suite v1: schema validation, 29 black-box checks of an operator API (`pacport-conformance operator <url>`) and 19 of an option A vendor, driven through a cooperating operator (`pacport-conformance vendor <operator-url>`: frame-ancestors, CORS for the opaque origin, forged, altered and replayed authorizations, no answer key in items, the returned result sealed, signed by a registered key and anonymous), and 16 of an operator's client release (`pacport-conformance client <operator-url>`: signed canonical manifest naming its source commit, served files matching it, CSP limiting scripts to the origin, connections to the operator API and frames to registered vendors, no referrer, nothing from other hosts). and 17 outside checks of a university connector (`pacport-conformance connector <url>`: public tool key only, anonymous Canvas configuration, unregistered platforms and forged or unsigned launches refused, staff and admin guards, security headers, no cross-origin reads). Run in CI against the dev operator, sample vendor, a fresh client build and a fresh connector, and passing against the test deployment |
 | `dev-vendor` | A sample vendor: the option A frame page, item and answer endpoints, scoring in memory. For development only |
 | `@pacport/publisher` | `build`, `keygen` (dev only), `sign`, `verify`, `diff`; accessibility checks before signing |
 | `dev-operator` | Profiles, events, checks scored in memory, vendor authorizations and return handles, `POST /results`, prefix feed, signed snapshots, catalog, registry mirror, bundle mirror. For development only |
@@ -23,9 +23,12 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 Tested end to end against a real Canvas (LTI 1.3 Deep Linking from Modules, student launch, course mode in a
 headless browser, a vendor quiz in its sandboxed frame, feed sync, grades in the gradebook) with the scripts in [deploy/canvas-e2e](https://github.com/theGove/pac/tree/main/deploy/canvas-e2e).
 
-## Choices where the specification is silent
+## Choices written into the specification
 
-Each of these needs a decision in the specification before v1; until then this is what PacPort does.
+These are the places where the draft specification was silent and PacPort had to choose. All of them were written
+into the specification on December 23, 2026, together with four decisions: unlimited attempts with the best score
+counting (10, 17, 21), `https` links in chapters (11), retention set by the university and profile expiry of at most
+400 days (25, 26), and the witness quorum (27). The list stays as a record of where each rule came from.
 
 1. **Launch fragment.** Besides `c` (code) and `t` (seat token), the fragment carries `e` (edition) and `ch`
    (chapter): `/book/<book-id>#c=…&e=1.0&ch=3`. Edition and chapter are not secret, but keeping them in the fragment
@@ -52,9 +55,11 @@ Each of these needs a decision in the specification before v1; until then this i
    URLs when the entry has them), and refuses an operator the registry does not list; `operator.json` fills in the
    rest. `catalog_url` is not yet in the specification's operator entry.
 10. **Grades for readings.** A graded chapter placement scores the best comprehension-check result as a percentage, or
-    100 once the chapter is marked complete if it has no check. Only that score reaches the LMS.
+    100 once the chapter is marked complete if it has no check. Only that score reaches the LMS. Attempts are
+    unlimited in v1, and the connector tells instructors that the best score counts.
 11. **Chapter rendering.** Chapter HTML goes into a sandboxed frame (no scripts, no same-origin). Stylesheets are
-    inlined, CSS `url()` references dropped, images replaced by data URLs of hash-checked files, and links removed.
+    inlined, CSS `url()` references dropped, images replaced by data URLs of hash-checked files. `https` links open in a new tab with no referrer and show
+    their host (the frame allows popups that escape the sandbox, nothing else); other links become plain text.
 12. **Checks of the course-mode client.** The connector re-fetches the client release manifest every 15 minutes, and
     at once when a cached hash disagrees with the pin, and refuses to send students to a client that does not match.
 13. **Asking for an authorization.** The client sends `POST /authorizations { lookup_id, vendor_id, assessment_id,
@@ -95,17 +100,18 @@ Each of these needs a decision in the specification before v1; until then this i
     copied from an earlier term), and the operator's catalog has a newer edition of that book, the connector lists
     every reading of that book in the course that would change and asks once: move or keep. Editions compare
     numerically (`1.10` is newer than `1.9`). A chapter missing from the new edition stays on its old edition.
-25. **Retention in the connector.** `"retention": { results_days, rotated_codes_days, audit_days }` in the
+25. **Retention in the connector** (the university chooses the values). `"retention": { results_days, rotated_codes_days, audit_days }` in the
     configuration; after each sync the connector deletes decrypted results, codes retired by rotation (with their
     results), and audit entries older than that. Nothing is deleted unless configured.
-26. **Profile expiry in the dev operator.** 180 days after last activity by default (`PROFILE_EXPIRY_DAYS`),
-    published as `profile_expiry_days` in `operator.json`.
+26. **Profile expiry.** At most 400 days after last activity (the specification's cap). The dev operator uses 180 by
+    default (`PROFILE_EXPIRY_DAYS`, refused above 400) and publishes it as `profile_expiry_days` in `operator.json`;
+    the operator conformance checks require it.
 27. **Witnesses.** Cosignatures follow C2SP tlog-cosignature (`cosignature/v1`: key ID from SHA-256(name, newline,
     0x04, key); signature over `cosignature/v1\ntime <t>\n` and the checkpoint body; the line holds key ID,
     8-byte time and signature). They have not yet been checked against another implementation's vectors. A
     verifier (connector `registry.witnesses` and `witness_quorum`; client `WITNESSES` and `WITNESS_QUORUM` at
-    build time; sample vendor `REGISTRY_WITNESSES`) refuses a checkpoint without the quorum, which is 1 when any
-    witness is configured. `pacport-registry witness` is a witness that reads the whole log and checks it extends
+    build time; sample vendor `REGISTRY_WITNESSES`) refuses a checkpoint without the quorum: 2 when three or more
+    witnesses are listed, 1 when one or two are. `pacport-registry witness` is a witness that reads the whole log and checks it extends
     the checkpoint it last cosigned, instead of serving the C2SP witness API with consistency proofs. The test
     deployment runs one, under the steward's control, so it shows the format but not independence.
 28. **Changing a registered key's details.** A logged entry can't be changed, so a vendor that moves to a new

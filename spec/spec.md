@@ -216,10 +216,16 @@ Each operator serves an open-source course-mode web app that has no login, keeps
 ### Returning, devices and courses
 
 - The client keeps a local list of codes entered on that device, with a course switcher showing each profile's code words and the student's label for it.
-- The same code on another device derives the same profile; progress is shown by downloading and decrypting the profile's ciphertext locally.
+- The same code on another device derives the same profile. The client shows progress by downloading the profile's whole 3-character prefix bucket from the feed and decrypting its own records locally, so the operator never sees a request for one lookup ID.
 - Requests for different codes carry no shared identifier, and no request ever carries two lookup IDs.
 - A "Not you? Remove from this device" control clears the name, codes and cached data. An optional idle timeout applies on shared devices.
 - Lost code or cleared browser: the student clicks the LMS link again. The operator cannot recover a code.
+
+### Chapter display
+
+- Chapter HTML is shown in a sandboxed frame with no scripts and no same-origin access, built only from files checked against the signed manifest.
+- Stylesheets from the bundle are inlined, and CSS `url()` references are dropped. Images are replaced by data URLs of hash-checked files; any image not in the bundle is removed.
+- **Links.** `https` links open in a new tab with no referrer (`target="_blank"`, `rel="noopener noreferrer"`) and show the destination's host. Every other link (relative, `mailto:`, `javascript:` and so on) is shown as plain text. The frame allows popups that escape the sandbox, and nothing else, so a click opens an ordinary tab. Links are part of the signed bundle; a click tells the destination only that someone reading the book followed it.
 
 ## Profiles and event recording
 
@@ -247,6 +253,7 @@ POST /profiles
 
 - **Canonical JSON.** The plaintext of every event and result is canonical JSON (RFC 8785), encoded as UTF-8, before it is sealed.
 - **Types.** Every plaintext has `v` (schema version, an integer) and `type`. Protocol v1 defines `section_complete`, `chapter_complete`, `check_result` and `assessment_result`. The specification repository publishes a JSON Schema for each, and receivers reject unknown types.
+- **Fields.** `section_complete`: `book`, `chapter`, `section` (a string such as `"3.2"`), `date`. `chapter_complete`: `book`, `chapter`, `date`. `check_result`: `check_id`, `book`, `chapter`, `score`, `max_score`, `item_results`, `date`. `assessment_result`: `vendor_id`, `assessment_id`, `score`, `max_score`, `item_results`, `date`.
 - **Dates.** Day-level ISO 8601 strings (`YYYY-MM-DD`), never times.
 - **Transport encoding.** In JSON messages, keys, ciphertexts and signatures are base64url without padding, and lookup IDs are lowercase hex.
 - **Example.** `{"book":"intro-bio","chapter":3,"date":"2026-11-21","type":"chapter_complete","v":1}`, with keys sorted as RFC 8785 requires.
@@ -259,16 +266,16 @@ POST /profiles
 
 ### Deletion and expiry
 
-- `DELETE /profiles/{lookup_id}`, signed with the signing key, removes the profile and all its data.
-- Profiles expire on a published schedule, e.g. 30 days after last activity or a fixed post-term date, after the university has pulled final data.
+- `DELETE /profiles/{lookup_id}` with `{ signature }`, made with the signing key over canonical `{ "action": "delete_profile", "lookup_id": … }`, removes the profile and all its data.
+- Profiles expire a published number of days after last activity, `profile_expiry_days` in the operator's `operator.json`, and never more than 400 days after it, so a student can be away for a year without losing their history and no idle profile is kept longer. Expiry removes the profile and its records.
 
 ## Comprehension checks
 
 Comprehension checks are scored on the operator's server in memory, and only the encrypted result is kept.
 
-1. The client sends `{ lookup_id, check_id, answers, enc_pub }`, signed with the signing key.
-2. The operator scores the answers in memory against an answer key that is never shipped to the browser.
-3. It encrypts `{ check_id, score, item_results, date }` to `enc_pub`, stores the ciphertext, and discards the plaintext answers and score.
+1. The client sends `POST /checks/{check_id}/submit { lookup_id, answers, signature }`, the signature made with the signing key over canonical `{ check_id, lookup_id, answers }`.
+2. The operator verifies the signature against the profile's `sign_pub` and scores the answers in memory against an answer key that is never shipped to the browser.
+3. It encrypts the `check_result` to the profile's `enc_pub`, signs the ciphertext with its registered authorization key, stores it with `signer_key_id` (that key's ID), and discards the plaintext answers and score. The connector verifies the signature against the operator's registry entry.
 4. It returns the score to the client for immediate feedback.
 
 Requirements:
@@ -287,17 +294,20 @@ Vendors integrate once through the shared registries, receive no identity or loo
 2. The client derives a per-assessment keypair from the code with info `pac/assess/v1/<vendor-id>/<assessment-id>`.
 3. The operator issues to the vendor a signed authorization ("paid seat, assessment Q3", with no lookup ID and no seat-token data), a one-time return handle, and the per-assessment public key. The authorization is signed with the operator's key from the operator registry.
 4. The student takes the assessment through one of the transports below.
-5. The vendor scores it, encrypts `{ assessment_id, score, item_results, date }` to the per-assessment public key, signs the ciphertext with its vendor key, and sends it to the operator with the return handle.
+5. The vendor scores it, encrypts `{ v: 1, type: "assessment_result", vendor_id, assessment_id, score, max_score, item_results, date }` to the per-assessment public key, signs the ciphertext with its vendor key, and sends it to the operator with the return handle.
 6. The operator maps the return handle to the lookup ID, attaches the ciphertext to the profile, and retires the handle. It cannot read or alter the result without breaking the signature.
 7. The university connector retrieves the profile, derives the per-assessment private key, decrypts, and verifies the vendor signature.
 
 ### Authorization and return handle
 
-- **Format.** The authorization is a compact JWS signed with EdDSA (Ed25519) by the operator's registered authorization key, with `kid` naming that key.
+- **Requesting.** The client sends `POST /authorizations { lookup_id, vendor_id, assessment_id, assess_pub, signature }`, the signature made with the profile signing key over canonical `{ action: "authorize", lookup_id, vendor_id, assessment_id, assess_pub }`. The reply is `{ authorization, frame_url, exp }`.
+- **Format.** The authorization is a compact JWS signed with EdDSA (Ed25519) by the operator's registered authorization key, with header `{ alg: "EdDSA", kid, typ: "pac-authz+jwt" }`, `kid` naming that key.
 - **Claims.** `iss` (operator ID), `aud` (vendor ID), `assessment_id`, `assess_pub` (the per-assessment X25519 public key, base64url), `handle`, `jti`, `iat` and `exp`. The lifetime is at most 4 hours. It carries no lookup ID, seat token, course or university data.
 - **Return handle.** 16 random bytes, base64url, single use, expiring with the authorization.
 - **Returning a result.** The vendor sends `POST /results` to the operator's API with `{ handle, assessment_id, ciphertext, signature, vendor_key_id }`. The signature is Ed25519 over the ciphertext bytes, made with the vendor's registered result-signing key.
-- **Vendor checks.** Vendors reject an authorization whose `kid` is not a current operator key in the registry, whose `aud` is not the vendor, or that has expired or been seen before.
+- **Vendor checks.** Vendors reject an authorization whose `kid` is not a current operator key in the registry, whose `aud` is not the vendor, or that has expired or been used before.
+- **When an authorization is used.** Fetching items does not use it up; submitting answers does. If the vendor cannot return the result to the operator, it releases the authorization so the student can try again.
+- **Attempts.** In protocol v1 a student may ask for a new authorization for the same assessment at any time, so attempts are unlimited and connectors grade the best result (University connector, Grades). Attempt limits are planned for a later version: a limit set at placement, signed by the connector, and enforced by the operator per lookup ID.
 
 ### Transport options
 
@@ -307,7 +317,15 @@ Vendors integrate once through the shared registries, receive no identity or loo
 | B. Reverse proxy through the operator | Answers | Network address and answers in transit | Not recommended; vendor scripts must never run on the operator's course-mode origin |
 | C. Oblivious HTTP relay (RFC 9458); client renders items from the vendor API | Answers | Network address only | Preferred for vendors that build to the item API |
 
-**Option A framing.** Vendor frames use `sandbox="allow-scripts allow-forms"` and never `allow-same-origin`, so the vendor runs in an opaque origin with no cookies or storage. The browser itself enforces the no-persistent-cookie obligation. The client passes the authorization by `postMessage` to the vendor's registered origin, never in the frame URL.
+**Option A framing.** The client loads `<origin>/pac/v1/frame`, where `origin` is the vendor's registered origin. Vendor frames use `sandbox="allow-scripts allow-forms"` and never `allow-same-origin`, so the vendor runs in an opaque origin with no cookies or storage. The browser itself enforces the no-persistent-cookie obligation.
+
+**Passing the authorization.** The authorization never goes in the frame URL. Because the frame's origin is opaque, no named target origin can match it, so:
+
+1. The frame posts `{ type: "pac-frame-ready" }` to its parent, addressed only to course-mode origins listed in the operator registry.
+2. The client accepts that message only from the frame it created (checked by `event.source`), then posts `{ type: "pac-authorization", authorization }` to that frame with target `*`.
+3. The frame accepts the authorization only from a course-mode origin listed in the registry, and its `frame-ancestors` lists the same origins.
+
+**Item endpoints.** Option A frames use the same two endpoints as the item API (option C), `POST /pac/v1/items` and `POST /pac/v1/answers` on the vendor's own origin, called from the frame with `Origin: null`.
 
 ### Item API (option C)
 
@@ -323,17 +341,20 @@ Vendors integrate once through the shared registries, receive no identity or loo
 - University connectors pin or monitor the log and reject results signed by unknown or revoked keys.
 - The same log holds an operator registry. Each entry lists a certified operator's authorization-signing key, course-mode origin and feed endpoint. Vendors accept authorizations only from operators listed there, so a vendor integrates once and works with every certified operator.
 - When certification lapses or is withdrawn, the steward records a revocation in the log.
+- **Changing a registered key's details.** A logged entry is never changed. A party that changes a detail (such as a vendor moving to a new origin) registers a new key with the new details, and the steward revokes the old key from that day; results the old key signed before then stay valid. Verifiers that meet a record signed by a key they do not know fetch the registry again before rejecting it.
 
 ### Registry log format
 
-- **Log.** The registry is a C2SP `tlog-tiles` log. Checkpoints are C2SP signed notes signed by the steward, and may be cosigned by independent witnesses.
+- **Log.** The registry is a C2SP `tlog-tiles` log. Leaves are the canonical JSON of `{ entry, subject_sig, steward_sig }`. Checkpoints are C2SP signed notes signed by the steward, whose key name is the log's origin line.
+- **Witnesses.** Independent witnesses cosign checkpoints in the C2SP `tlog-cosignature` format (`cosignature/v1`). A witness cosigns a checkpoint only after checking that it extends the last one it cosigned. The steward publishes the list of witnesses. Verifiers require cosignatures from 2 listed witnesses once at least 3 independent witnesses are listed, and from 1 until then; a verifier that cannot get enough keeps using the last checkpoint it accepted. Protocol v1 is not final until at least 2 witnesses independent of the steward are listed.
 - **Entries.** Each entry is canonical JSON `{ entry, subject_sig, steward_sig }`. The `entry` has `type`, `id`, `public_key`, `key_id` and `valid_from`, plus fields for its type:
-  - `vendor_key`: `vendor_id`, `name`, `origin` (for option A frames), and optionally `item_api_url` and `ohttp_config_url`.
-  - `operator`: `operator_id`, `name`, `course_mode_origin`, `feed_endpoint`, `client_manifest_url`, and in phase 2 `token_issuer_key`.
+  - `vendor_key`: `vendor_id`, `name`, `origin` (option A frames load `<origin>/pac/v1/frame`), and optionally `item_api_url` and `ohttp_config_url`.
+  - `operator`: `operator_id`, `name`, `course_mode_origin`, `feed_endpoint`, `client_manifest_url`, optionally `catalog_url`, and in phase 2 `token_issuer_key`.
   - `publisher_key`: `publisher_id` and `name`.
-  - `revocation`: `key_id`, `revoked_from` and `reason`.
+  - `revocation`: `revoked_key_id`, `revoked_from` and `reason`. A revocation is the steward's statement: its `public_key` and `key_id` are the steward's, both signatures are made with the steward's key, and verifiers check only `steward_sig`.
 - **Signatures.** `subject_sig` is made with the key being registered, proving its holder controls it. `steward_sig` is made with the steward's registry key. Both are Ed25519 over the canonical bytes of `entry`.
-- **Verification.** Verifiers keep the last checkpoint they accepted and require a consistency proof to any newer one. A key is valid for a record when the record's date falls on or after the key's `valid_from` and before any `revoked_from`.
+- **Verification.** Verifiers keep the last checkpoint they accepted and accept a newer one only if it extends it: either by a consistency proof, or, since the registry is small, by downloading every entry bundle and recomputing the root. A key is valid for a record when the record's date falls on or after the key's `valid_from` and before any `revoked_from`.
+- **Mirrors and the list form.** The operator mirrors the log at `GET /registry/log/…`. The steward may also sign the same entries as one list, `{ list: { format: "pac-registry-list/1", issued, entries }, key_id, signature }`, served at `GET /registry/vendors`; verifiers refuse a list whose `issued` date is older than the last they accepted.
 
 ### Vendor obligations
 
@@ -347,7 +368,7 @@ Each operator flows these obligations down to its vendors by contract:
 
 ### Vendor payment
 
-Operators pay vendors from aggregate counts of authorizations issued per period. Vendors never see or verify university seat tokens.
+Operators pay vendors from aggregate counts of authorizations issued per period. An operator keeps only monthly counts per vendor, nothing per authorization once it has expired. Vendors never see or verify university seat tokens.
 
 ## Results feed and retrieval
 
@@ -367,18 +388,19 @@ Each operator publishes all profile data as ciphertext through an open API, and 
 
 ### Feed formats
 
-- **Record.** One JSON object per record with `lookup_id`, `seq` (a per-profile sequence number), `kind` (`profile`, `event`, `check` or `assessment`), `date` (the day received), `ciphertext` and `signature`. Assessment records add `vendor_id` and `vendor_key_id`. A `profile` record carries `sign_pub` and `enc_pub` instead of a ciphertext.
-- **Snapshot.** `GET /feed/snapshots/{date}` returns a canonical-JSON index listing each part's URL, record count and SHA-256, signed with the operator's authorization key. Each part is gzip-compressed JSON Lines, sorted by lookup ID, with at most 100,000 records.
-- **Prefix query.** In protocol v1 the prefix is exactly 3 lowercase hex characters (4,096 buckets). Other lengths are rejected. Responses are gzip-compressed JSON Lines; `since` is a date, and paging uses an opaque `next` cursor.
+- **Record.** One JSON object per record with `lookup_id`, `seq` (a per-profile sequence number), `kind` (`profile`, `event`, `check` or `assessment`), `date` (the day received), `ciphertext` and `signature`. Assessment records add `vendor_id` and `vendor_key_id`, and check records add `signer_key_id`. A `profile` record carries `sign_pub` and `enc_pub` instead of a ciphertext.
+- **Snapshot.** `GET /feed/snapshots/{date}` returns `{ index, key_id, signature }`, where `index` is canonical JSON `{ format: "pac-snapshot/1", operator_id, date, parts: [{ url, records, sha256 }] }` and the signature is made with the operator's authorization key. Each part is gzip-compressed JSON Lines, sorted by lookup ID, with at most 100,000 records.
+- **Prefix query.** In protocol v1 the prefix is exactly 3 lowercase hex characters (4,096 buckets). Other lengths are rejected. The request is `GET /feed/prefix/{p}?since=YYYY-MM-DD&cursor=…`. Responses are JSON Lines with `Content-Encoding: gzip`; when more records remain, the opaque cursor for the next page is in the `pac-next` response header.
 - **Retention.** Each snapshot stays available until every profile it contains has expired.
 
 ### Retrieval
 
 1. On a schedule (e.g. nightly), the connector downloads the snapshot or the prefixes covering its lookup IDs.
 2. It keeps only records whose lookup IDs it issued and discards the rest.
-3. It derives private keys from each code, decrypts events and results, and verifies vendor signatures.
+3. It derives private keys from each code, decrypts events and results, and verifies vendor signatures. An assessment record names the vendor but not the assessment, so the connector tries the per-assessment key of each of that vendor's assessments placed in the student's course; only the right one opens it.
 4. It attaches the data to the student. From this point it is an education record held by the university.
 5. It ignores events under any lookup ID whose code it has rotated, from the rotation date.
+6. A record that fails verification is logged and fetched again on the next run: the connector does not move its `since` date past it.
 
 ## Seats and blind tokens
 
@@ -432,8 +454,10 @@ Because the connector runs under the university's control, it acts for the insti
 
 - **Launch.** It receives LTI 1.3 resource-link launches. It issues or looks up the student's code for that course and term. It then opens the configured operator's course-mode origin in a new tab, with the code (and seat token, in phase 2) in the URL fragment, showing the code words first.
 - **Content placement.** It supports LTI Deep Linking. Instructors use it to place readings (book, pinned edition, chapter) and assessments (vendor ID, assessment ID) in their course. A placement holds no code, student data or operator address, so it stays valid if the university changes operators.
-- **Copy-forward.** Placements survive the LMS's own course copy. A copied course gets fresh codes and seats when students first launch it, so a returning student cannot be linked to an earlier attempt. On first use in a new term, the connector asks the instructor whether to keep the pinned edition or move to the newest one, and shows which placements would change.
+- **Copy-forward.** Placements survive the LMS's own course copy. A copied course gets fresh codes and seats when students first launch it, so a returning student cannot be linked to an earlier attempt.
+- **Edition prompt.** The first time an instructor opens a reading placement in a course (a new course, or one copied from an earlier term) and the operator's catalog has a newer edition of that book, the connector lists every reading of that book in the course that would change and asks once whether to move or keep. Editions compare numerically by dot-separated parts (`1.10` is newer than `1.9`). A chapter missing from the new edition stays on its old edition.
 - **Retrieval and grades.** It pulls the results feed by snapshot or prefix and decrypts and verifies results. It writes scores to the gradebook through LTI Assignment and Grade Services.
+- **Grades.** A graded reading placement scores the best comprehension-check result for its chapter as a percentage, or 100 once the chapter is marked complete if it has no check. A graded assessment placement scores the best result as a percentage. Attempts are unlimited in protocol v1, and the connector says so ("students may retake; the best score counts") when an instructor places a graded item.
 - **Seat tokens.** In phase 2, it runs the blind-token service.
 - **Student rights.** It supports inspection and amendment requests from decrypted data.
 
@@ -445,6 +469,8 @@ Because the connector runs under the university's control, it acts for the insti
 - The operator's authorization-signing key, checked against the operator registry.
 - In phase 2, the seat-token issuer key and seat-purchase endpoint.
 - A catalog URL listing the books, editions and vendors the operator offers.
+
+Each operator also publishes `operator.json` on its API (`operator_id`, `course_mode_origin`, `feed_endpoint`, `catalog_url`, `client_manifest_url`, `auth_key` with `key_id` and `public_key`, and `profile_expiry_days`). The connector takes the course-mode origin, feed endpoint and key from the registry's operator entry (and the catalog and manifest URLs when the entry has them), refuses an operator the registry does not list, and uses `operator.json` only for the rest.
 
 Adding an operator means adding a profile. No connector code changes.
 
@@ -459,7 +485,7 @@ Adding an operator means adding a profile. No connector code changes.
 
 - **No uploads outside the university.** Apart from calls to the university's own LMS (signing keys, access tokens and grade posting), the connector's only outbound traffic is downloading public data: the configured operators' feeds and client manifests, and the steward's registry. Universities can enforce this with egress rules and confirm it in network logs.
 - **Reproducible builds.** Releases are open source with published hashes, so a deployment can be matched to the reviewed source.
-- **Client pinning.** The connector can pin a hash of the course-mode client release. It refuses to redirect students to a client version that does not match the published reproducible build.
+- **Client pinning.** The connector can pin a hash of the course-mode client release. It refuses to redirect students to a client version that does not match the published reproducible build. It fetches the client release manifest again at least every 15 minutes, and at once when its cached copy disagrees with the pin.
 - **Data minimization.** It requests no LTI scopes beyond launch, Deep Linking and grade services. It does not request roster access (NRPS) or personal fields it does not need.
 
 **Deployment.**
@@ -484,7 +510,7 @@ Adding an operator means adding a profile. No connector code changes.
 - **No identity to operators or vendors.** Launch, identity and course data never go to any operator or vendor. The redirect carries the code only in the URL fragment, with `Referrer-Policy: no-referrer`.
 - **Minimal LTI scopes.** Requests only launch, Deep Linking and Assignment and Grade Services. Requests no roster access (NRPS) and no optional personal claims.
 - **Analytics exclusion.** Codes, lookup IDs, derived keys and item-level results stay out of analytics, data warehouses, export products and AI training. Only final scores written to the gradebook join the LMS's normal data.
-- **Records handling.** The code-to-student mapping is stored as an education record, with access logging and deletion on the university's retention schedule.
+- **Records handling.** The code-to-student mapping is stored as an education record, with access logging and deletion on the university's retention schedule. The connector offers retention settings for decrypted results, codes retired by rotation (with their results) and its audit log; the university chooses the values, and nothing is deleted unless it sets them.
 - **Required behaviors.** Enforces client hash pinning, code rotation, copy-forward with fresh codes, and support for inspection and amendment requests.
 - **Operator neutrality.** Supports operator profiles for any certified operator, and never hard-codes or prefers a particular operator.
 - **Evidence.** A self-hosted deployment shows a reproducible build matching a certified release. A bundled or hosted connector passes an annual independent audit against this profile.
@@ -511,7 +537,7 @@ No other PAC data goes in custom parameters, and never a code, lookup ID or oper
 
 ### Launch
 
-- Show the launch link with the code (and seat token, in phase 2) in the URL fragment.
+- Show the launch link with the code (and seat token, in phase 2) in the URL fragment: `c` (code), `t` (seat token), and for readings `e` (edition) and `ch` (chapter), as in `/book/<book-id>#c=…&e=1.0&ch=3`; assessments open `/assessment/<vendor-id>/<assessment-id>#c=…`. Edition and chapter are not secret, but the fragment keeps them out of operator logs.
 - Show the code words beside the link.
 - Any LTI launch ends at the university connector, which then sends the browser to the operator with a plain link. Operators are never LTI tools, so no course context or user ID reaches them.
 - Never put the student's name or any other LMS data in the link.
@@ -688,7 +714,7 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 ### Protocol stewardship
 
 - Publish and version this specification, test vectors and word lists under an open license, with a public change process.
-- Operate the shared vendor key registry and operator registry as append-only, publicly auditable logs, and publish how to run mirrors.
+- Operate the shared vendor key registry and operator registry as append-only, publicly auditable logs, publish how to run mirrors, and publish the list of witnesses (Registry log format), recruiting at least two independent of the steward before protocol v1 is final.
 - Keep the protocol independent of any one operator. No operator has a veto or exclusive say, and proposed changes are open for public comment.
 - Fund stewardship from certification fees and grants, so it does not depend on any single operator's royalties.
 - Hold the "PAC" name and allow its use only for conforming implementations.
@@ -705,7 +731,6 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 
 - Which transport option will the first assessment vendors support, and is there demand for the OHTTP relay at launch?
 - Is a fixed 3-character prefix (4,096 buckets) right for both small and large universities, and what snapshot cadence keeps downloads affordable?
-- What profile expiry schedule fits grade-appeal windows at target institutions?
 - Should student-hub support ship at launch, and is WebAuthn PRF support broad enough to wrap hub data keys with passkeys, or is a recovery phrase needed as the default?
 - Does Blackboard's developer-portal registration work for many separately hosted connector instances, or is a registration needed for each institution?
 - Who maintains the connector long term (the steward, a foundation, or a university consortium), and how are security fixes delivered to university-run deployments?

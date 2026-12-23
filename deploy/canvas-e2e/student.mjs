@@ -34,6 +34,8 @@ try {
   await client.getByRole("button", { name: "Save" }).click();
   await client.waitForTimeout(5000);
   await shot(client, "client-chapter");
+  const links = await client.frameLocator(".chapter-frame").locator("a").evaluateAll((as) => as.map((x) => [x.textContent, x.getAttribute("href"), x.getAttribute("target"), x.getAttribute("rel")]));
+  console.log("chapter links:", JSON.stringify(links));
   await client.getByRole("button", { name: "Mark chapter complete" }).click();
   await client.waitForTimeout(2000);
   await shot(client, "client-marked");

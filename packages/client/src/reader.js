@@ -59,10 +59,23 @@ export async function chapterFrame(m, chapter, title) {
       img.setAttribute('src', dataUrl(f.bytes, f.type));
     } else img.remove();
   }
-  for (const a of doc.querySelectorAll('a[href]')) a.removeAttribute('href');
+  // Links (spec: Chapter display): https links open in a new tab with no referrer and show their host;
+  // any other link (relative, mailto:, javascript:, ...) loses its href.
+  for (const a of doc.querySelectorAll('a[href]')) {
+    let url = null;
+    try { url = new URL(a.getAttribute('href') ?? ''); } catch { /* not an absolute URL */ }
+    if (!url || url.protocol !== 'https:') { a.removeAttribute('href'); continue; }
+    a.setAttribute('href', url.href);
+    a.setAttribute('target', '_blank');
+    a.setAttribute('rel', 'noopener noreferrer');
+    a.setAttribute('referrerpolicy', 'no-referrer');
+    a.setAttribute('title', url.href);
+    if (!a.textContent.includes(url.hostname)) a.append(doc.createTextNode(` (${url.hostname})`));
+  }
   for (const el of doc.querySelectorAll('*')) for (const at of [...el.attributes]) if (/^on/i.test(at.name)) el.removeAttribute(at.name);
   const frame = document.createElement('iframe');
-  frame.setAttribute('sandbox', '');
+  // No scripts and no same-origin; popups only so a reader's click on an https link opens a normal tab.
+  frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
   frame.setAttribute('title', title);
   frame.setAttribute('referrerpolicy', 'no-referrer');
   frame.className = 'chapter-frame';

@@ -63,6 +63,14 @@ describe('registry log', async () => {
     files.set('checkpoint', cosignCheckpoint(note, { name: w2.name, secret: w2.secret }));
     expect((await openLog({ fetchFile: reader(files), origin, stewardPub: steward.pub, witnesses, quorum: 2 })).cosigned.length).toBe(2);
 
+    // With three or more witnesses listed, two cosignatures are needed by default.
+    const w3 = { name: 'witness.three.test', ...core.newSigningKey() };
+    const three = [...witnesses, { name: w3.name, pub: w3.pub }];
+    const one = cosignCheckpoint(buildLog(first, { origin, stewardSecret: steward.secret }).get('checkpoint'), { name: w3.name, secret: w3.secret });
+    await expect(openLog({ fetchFile: async (path) => (path === 'checkpoint' ? new TextEncoder().encode(one) : reader(files)(path)), origin, stewardPub: steward.pub, witnesses: three }))
+      .rejects.toThrow(/cosigned by 1 of the 2/);
+    expect((await openLog({ fetchFile: reader(files), origin, stewardPub: steward.pub, witnesses: three })).cosigned.length).toBe(2);
+
     // Cosigning again replaces the witness's line; a key under the witness's name that is not its key does not count.
     expect(cosignCheckpoint(files.get('checkpoint'), { name: w1.name, secret: w1.secret }).split('\u2014').length).toBe(4);
     const impostor = cosignCheckpoint(buildLog(first, { origin, stewardSecret: steward.secret }).get('checkpoint'), { name: w1.name, secret: core.newSigningKey().secret });

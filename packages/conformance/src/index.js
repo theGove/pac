@@ -36,6 +36,8 @@ export async function checkOperator(base, o = {}) {
   if (!check('operator.entry', entry?.auth_key?.public_key && entry?.feed_endpoint, 'operator.json with auth_key and feed_endpoint')) return results;
   const authPub = core.fromB64u(entry.auth_key.public_key);
   check('operator.key_id', (await core.keyId(authPub)) === entry.auth_key.key_id, 'auth_key.key_id is the SHA-256 of the public key');
+  check('operator.expiry', Number.isInteger(entry.profile_expiry_days) && entry.profile_expiry_days > 0 && entry.profile_expiry_days <= 400,
+    'operator.json publishes profile_expiry_days, at most 400');
   const catalog = await (await get('/catalog.json')).json().catch(() => null);
   check('operator.catalog', Array.isArray(catalog?.books), 'catalog.json lists books');
 

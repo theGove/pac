@@ -142,6 +142,8 @@ export async function createOperator(o) {
 
   /** Profiles expire a published number of days after their last activity, with all their records. */
   const expiryDays = o.profileExpiryDays ?? 180;
+  // Spec (Deletion and expiry): profiles expire at most 400 days after last activity.
+  if (!(expiryDays > 0 && expiryDays <= 400)) throw new Error('profileExpiryDays must be between 1 and 400');
   function expireProfiles() {
     const before = new Date(Date.parse(today()) - expiryDays * 86400_000).toISOString().slice(0, 10);
     const gone = q.expired.all(before);
