@@ -50,20 +50,33 @@ export function createOperators({ db, egress, configured, registry = null, now =
      */
     async clientStatus(id) {
       const cfg = configured.find((c) => c.id === id);
-      const e = await api.entry(id);
-      if (!e.client_manifest_url) return { ok: !cfg.pinned_client_sha256, sha256: null, pinned: cfg.pinned_client_sha256 ?? null };
+      const pinned = cfg.pinned_client_sha256 ?? null;
+      let e = await api.entry(id);
+      if (!e.client_manifest_url) return { ok: !pinned, sha256: null, pinned };
       const row = await get.get(id);
       let hash = row?.client_manifest_sha256;
       const stale = !hash || !row.client_checked || now().getTime() - new Date(row.client_checked).getTime() > 15 * 60_000;
+      const fetchHash = async (url) => {
+        const r = await egress(url).catch(() => null);
+        return r?.ok ? toHex(await sha256(new Uint8Array(await r.arrayBuffer()))) : null;
+      };
       // A cached hash that disagrees with the pin is re-checked before refusing, so a new release
       // that was just pinned works at once.
-      if (stale || (cfg.pinned_client_sha256 && hash !== cfg.pinned_client_sha256)) {
-        const r = await egress(e.client_manifest_url);
-        if (!r.ok) throw new Error('client_manifest_unavailable');
-        hash = toHex(await sha256(new Uint8Array(await r.arrayBuffer())));
+      if (stale || (pinned && hash !== pinned)) {
+        hash = await fetchHash(e.client_manifest_url);
+        // The operator may have moved its client (a new registry entry): read its entry again once
+        // before refusing, instead of waiting for the cached one to expire.
+        if (pinned && hash !== pinned) {
+          const fresh = await api.refresh(id).catch(() => null);
+          if (fresh?.client_manifest_url && fresh.client_manifest_url !== e.client_manifest_url) {
+            e = fresh;
+            hash = await fetchHash(e.client_manifest_url);
+          }
+        }
+        if (!hash) throw new Error('client_manifest_unavailable');
         await setClient.run(hash, now().toISOString(), id);
       }
-      return { ok: !cfg.pinned_client_sha256 || cfg.pinned_client_sha256 === hash, sha256: hash, pinned: cfg.pinned_client_sha256 ?? null };
+      return { ok: !pinned || pinned === hash, sha256: hash, pinned };
     },
     async catalog(id) {
       const e = await api.entry(id);

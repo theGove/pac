@@ -119,12 +119,13 @@ export async function createConnector(o) {
   // ---- launches
   async function studentLaunch(l, p) {
     const operatorId = operatorFor();
-    const entry = await operators.entry(operatorId);
     const client = await operators.clientStatus(operatorId).catch(() => ({ ok: false, sha256: null }));
     if (!client.ok) {
       await audit('system', 'client_pin_mismatch', { operator: operatorId, sha256: client.sha256 ?? null });
       return errorPage('Course mode is unavailable right now because its software did not match the version your school approved. Please tell your instructor.', 503);
     }
+    // After the client check, which re-reads the operator's entry if its client moved.
+    const entry = await operators.entry(operatorId);
     const { code } = await codes.findOrIssue({ platformId: l.platform.id, deploymentId: l.deploymentId, contextId: l.contextId, subject: l.subject, operatorId });
     const cw = await codeWords(code, o.wordLists);
     const origin = entry.course_mode_origin.replace(/\/$/, '');

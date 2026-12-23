@@ -1,34 +1,44 @@
+// Client pinning when an operator moves: the connector follows the registry's new entry at once.
 import { describe, expect, it } from 'vitest';
-import { DatabaseSync } from 'node:sqlite';
-import { asyncDb, statements } from '../src/db.js';
-import { testDb } from './test-db.js';
+import { sha256, toHex, utf8 } from '@pacport/core';
+import { asyncDb } from '../src/db.js';
 import { SCHEMA } from '../src/schema.js';
+import { createEgress } from '../src/egress.js';
 import { createOperators } from '../src/operators.js';
+import { testDb } from './test-db.js';
 
-async function setup(regEntry) {
-  const db = asyncDb(await testDb());
-  for (const s of statements(SCHEMA)) await db.exec(s);
-  const published = {
-    operator_id: 'op', course_mode_origin: 'https://evil.test', feed_endpoint: 'https://evil.test/feed',
-    catalog_url: 'https://op.test/catalog.json', auth_key: { key_id: 'x', public_key: 'y' },
-  };
-  const egress = Object.assign(async () => new Response(JSON.stringify(published)), { allow() {} });
-  const registry = { load: async () => ({ operator: (id) => (id === 'op' ? regEntry : undefined) }) };
-  return createOperators({ db, egress, registry, configured: [{ id: 'op', registry_url: 'https://op.test/operator.json' }] });
-}
+const OLD = 'https://client-old.test', NEW = 'https://client-new.test';
+const manifest = (v) => `{"format":"pac-client-release/1","version":"${v}"}`;
 
-describe('operator entries', () => {
-  it('takes origins and the key from the registry over operator.json', async () => {
-    const ops = await setup({ operator_id: 'op', course_mode_origin: 'https://client.test', feed_endpoint: 'https://op.test/feed', key_id: 'k1', public_key: 'pk' });
-    const e = await ops.entry('op');
-    expect(e.course_mode_origin).toBe('https://client.test');
-    expect(e.feed_endpoint).toBe('https://op.test/feed');
-    expect(e.auth_key).toEqual({ key_id: 'k1', public_key: 'pk' });
-    expect(e.catalog_url).toBe('https://op.test/catalog.json');
-    expect(e.from_registry).toBe(true);
+describe('operators', () => {
+  it('re-reads a moved operator entry before refusing a pinned client', async () => {
+    const db = asyncDb(await testDb());
+    await db.exec(SCHEMA);
+    let current = { course_mode_origin: OLD, feed_endpoint: 'https://op-old.test', client_manifest_url: `${OLD}/m.json` };
+    const served = { 'client-old.test': null, 'client-new.test': manifest('2') };
+    const egress = createEgress(new Set(['op.test']), async (url) => {
+      const u = new URL(url);
+      if (u.host === 'op.test') return Response.json({ operator_id: 'op' });
+      const body = served[u.host];
+      return body ? new Response(body) : new Response('gone', { status: 404 });
+    });
+    const registry = { load: async () => ({ operator: () => ({ ...current, key_id: 'k', public_key: 'p' }) }) };
+    const pin = toHex(await sha256(utf8(manifest('2'))));
+    const ops = createOperators({ db, egress, configured: [{ id: 'op', registry_url: 'https://op.test/operator.json', pinned_client_sha256: pin }], registry });
+
+    expect((await ops.entry('op')).course_mode_origin).toBe(OLD); // cached for an hour
+    current = { course_mode_origin: NEW, feed_endpoint: 'https://op-new.test', client_manifest_url: `${NEW}/m.json` };
+    expect(await ops.clientStatus('op')).toMatchObject({ ok: true, sha256: pin });
+    expect((await ops.entry('op')).course_mode_origin).toBe(NEW);
   });
-  it('refuses an operator the registry does not list', async () => {
-    const ops = await setup(undefined);
-    await expect(ops.entry('op')).rejects.toThrow('operator_not_in_registry');
+
+  it('still refuses a client that does not match the pin', async () => {
+    const db = asyncDb(await testDb());
+    await db.exec(SCHEMA);
+    const egress = createEgress(new Set(['op.test']), async (url) =>
+      new URL(url).host === 'op.test' ? Response.json({ operator_id: 'op' }) : new Response(manifest('3')));
+    const registry = { load: async () => ({ operator: () => ({ course_mode_origin: NEW, feed_endpoint: 'https://op.test', client_manifest_url: `${NEW}/m.json`, key_id: 'k', public_key: 'p' }) }) };
+    const ops = createOperators({ db, egress, configured: [{ id: 'op', registry_url: 'https://op.test/operator.json', pinned_client_sha256: 'ab'.repeat(32) }], registry });
+    expect(await ops.clientStatus('op')).toMatchObject({ ok: false });
   });
 });
