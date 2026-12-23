@@ -127,10 +127,13 @@ if cwf.exists():
             info = "pac/codewords/v1" if attempt == 0 else f"pac/codewords/v1/{attempt}"
             n = int.from_bytes(hkdf(code, info, 4), "big")
             w = [lists["adjectives"][(n >> 22) & 1023], lists["nouns1"][(n >> 12) & 1023], lists["nouns2"][(n >> 2) & 1023]]
-            if " ".join(w) not in block and " ".join(w) not in extra: return attempt, w
+            pats = {" ".join("*" if m >> i & 1 else x for i, x in enumerate(w)) for m in range(8)}
+            if not (pats & block) and not (pats & set(extra)): return attempt, w
     for v in cw["vectors"]: check(words(v["code"]) == (v["attempt"], v["words"]), f"codewords {v['code']}")
     r = cw["blocklist_retry"]
     check(words(r["code"], {r["extra_blocked_phrase"]}) == (r["attempt"], r["words"]), "blocklist retry")
+    r = cw["blocklist_wildcard"]
+    check(words(r["code"], {r["extra_blocked_entry"]}) == (r["attempt"], r["words"]), "blocklist wildcard")
 else:
     print("note: codewords.json absent, skipped")
 

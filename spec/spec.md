@@ -159,14 +159,14 @@ A three-word phrase such as "Blue Otter Lantern," derived from the code, lets a 
 
 1. Derive 4 bytes with HKDF-SHA256, info `pac/codewords/v1`; read them as a big-endian 32-bit integer `n`.
 2. Word 1 = `adjectives[(n >> 22) & 1023]`; word 2 = `nouns1[(n >> 12) & 1023]`; word 3 = `nouns2[(n >> 2) & 1023]`.
-3. If the phrase is on the blocklist, repeat with info `pac/codewords/v1/1`, then `/2`, and so on; use the first phrase not blocked.
+3. If the phrase matches a blocklist entry, repeat with info `pac/codewords/v1/1`, then `/2`, and so on; use the first phrase not blocked. An entry is three tokens, one for each word; a token is a word, or `*`, which matches any word. So `big hippo *` blocks every phrase that starts "Big Hippo".
 
 ### Word lists
 
 - Three lists of exactly 1,024 words each, so each word comes from an exact 10-bit slice with no bias.
 - Concrete, friendly, easy to picture: colors, animals, everyday objects.
 - No homophones, near-identical spellings, hard spellings, or offensive, sad or medical words.
-- A published blocklist of combinations that read badly together.
+- A published blocklist of combinations that read badly together. An entry can use `*` for any word, so one entry blocks a bad pair with every third word.
 
 ### Versioning and test vectors
 

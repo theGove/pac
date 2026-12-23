@@ -38,6 +38,21 @@ describe('test vectors', () => {
     const { loadWordLists } = await import('../src/wordlists-node.js');
     const lists = loadWordLists();
     for (const v of vec('codewords.json').vectors) expect((await c.codeWords(v.code, lists)).words).toEqual(v.words);
+    const r = vec('codewords.json').blocklist_retry;
+    expect((await c.codeWords(r.code, { ...lists, blocklist: new Set([...lists.blocklist, r.extra_blocked_phrase]) })).words).toEqual(r.words);
+    const w = vec('codewords.json').blocklist_wildcard;
+    expect((await c.codeWords(w.code, { ...lists, blocklist: new Set([...lists.blocklist, w.extra_blocked_entry]) })).words).toEqual(w.words);
+  });
+  it('blocklist entries use list words or *, and match with wildcards', async () => {
+    const { loadWordLists } = await import('../src/wordlists-node.js');
+    const lists = loadWordLists();
+    const slots = [lists.adjectives, lists.nouns1, lists.nouns2];
+    for (const e of lists.blocklist) e.split(' ').forEach((t, i) => expect(t === '*' || slots[i].includes(t), e).toBe(true));
+    const b = c.parseBlocklist('# comment\nbig hippo *\n* * kite\n');
+    expect(c.isBlocked(['big', 'hippo', 'boat'], b)).toBe(true);
+    expect(c.isBlocked(['red', 'fox', 'kite'], b)).toBe(true);
+    expect(c.isBlocked(['big', 'otter', 'boat'], b)).toBe(false);
+    expect(() => c.parseBlocklist('big hippo')).toThrow(/invalid_blocklist/);
   });
 });
 

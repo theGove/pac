@@ -8,8 +8,8 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | Piece | State |
 | --- | --- |
 | `@pacport/core` | Codes, HKDF derivation, code words, libsodium-compatible sealed boxes (noble), signed records, RFC 8785 canonical JSON, bundle manifest checks |
-| Test vectors v1 | Draft: normalization, derivation, canonical JSON, records, vendor results (valid, revoked, tampered), code words with a blocklist retry. All reproduced by `spec/crosscheck/check_vectors.py` with PyNaCl |
-| Word lists v1 | Draft: three disjoint lists of 1,024 words; the blocklist is empty so far |
+| Test vectors v1 | Draft: normalization, derivation, canonical JSON, records, vendor results (valid, revoked, tampered), code words with a blocklist retry and a wildcard entry. All reproduced by `spec/crosscheck/check_vectors.py` with PyNaCl |
+| Word lists v1 | Draft: three disjoint lists of 1,024 words, reviewed once (one word per stem, no close look-alikes, no appearance, security, meat or race-readable words, basic colors added); a blocklist with `*` wildcards for size words with large animals and slang pairs |
 | `@pacport/connector` | LTI 1.3 launch and Deep Linking (readings and vendor assessments), codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, operator entries and vendor results checked against the registry, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Adapters for a Node container (SQLite, or Postgres with `DATABASE_URL`) and Cloudflare Workers (D1, Cron Trigger); CI runs the connector tests on SQLite, a D1-shaped database, PGlite and a real Postgres; the Workers adapter is tested with `wrangler dev`, not yet deployed |
 | `@pacport/client` | Publisher and vendor keys from the registry log (through the operator's mirror, checked against the steward key built into the release, last checkpoint kept on the device). First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks, vendor assessments in a sandboxed frame (option A), progress and scores rebuilt from the feed, release manifest |
 | `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; key validity by date; the registry as a C2SP `tlog-tiles` log with a signed-note checkpoint and witness cosignatures (checked against the RFC 6962 reference roots and the C2SP signed-note example), and as a signed list; `pacport-registry` CLI |
@@ -117,7 +117,7 @@ Each of these needs a decision in the specification before v1; until then this i
 ## Not done yet
 
 - A deployed Workers connector, and Queues for large feeds (the Cron Trigger runs one sync at a time).
-- The blocklist, and freezing word lists v1 and the schemas.
+- Replacing the obscure words left in `nouns1`, a final read of the lists, and freezing word lists v1 and the schemas.
 - Inside checks for connectors (egress, retention, code storage) need an operator's cooperation or an audit; the suite checks only what is reachable from outside.
 - Independent witnesses, the C2SP witness API (add-checkpoint with consistency proofs), and proofs for verifiers that do not read the whole log.
 - Option C (item API over OHTTP), independent verification of reproducible builds (CI checks only that two builds match), phase 2 blind tokens, the

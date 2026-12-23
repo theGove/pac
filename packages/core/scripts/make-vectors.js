@@ -139,11 +139,16 @@ if (existsSync(new URL('../../../spec/wordlists/v1/blocklist.txt', import.meta.u
   const blockedFirst = (await c.codeWords(CODES[1], lists)).words.join(' ');
   const withBlock = { ...lists, blocklist: new Set([...lists.blocklist, blockedFirst]) };
   const retry = await c.codeWords(CODES[1], withBlock);
+  // Wildcard: block "<its adjective> * *" for CODES[2], so every phrase with that adjective is skipped.
+  const first2 = (await c.codeWords(CODES[2], lists)).words;
+  const wildEntry = `${first2[0]} * *`;
+  const wild = await c.codeWords(CODES[2], { ...lists, blocklist: new Set([...lists.blocklist, wildEntry]) });
   write('codewords.json', {
-    description: 'n = big-endian uint32 of HKDF(code, "pac/codewords/v1", 4); words = adjectives[(n>>22)&1023], nouns1[(n>>12)&1023], nouns2[(n>>2)&1023]. Blocked phrases retry with info "pac/codewords/v1/<attempt>".',
+    description: 'n = big-endian uint32 of HKDF(code, "pac/codewords/v1", 4); words = adjectives[(n>>22)&1023], nouns1[(n>>12)&1023], nouns2[(n>>2)&1023]. A phrase matching a blocklist entry (three tokens, * matches any word) retries with info "pac/codewords/v1/<attempt>".',
     list_version: 'v1',
     vectors: cw,
     blocklist_retry: { code: CODES[1], extra_blocked_phrase: blockedFirst, attempt: retry.attempt, words: retry.words },
+    blocklist_wildcard: { code: CODES[2], extra_blocked_entry: wildEntry, attempt: wild.attempt, words: wild.words },
   });
 } else {
   console.warn('word lists missing: codewords.json not written');

@@ -47,14 +47,18 @@ banner
 barbell
 barge
 barn
+barnyard
 barrel
 baseball
 basement
 basin
 basket
+bassoon
 bathrobe
+bathtub
 battery
 bay
+beachball
 beacon
 bead
 beaker
@@ -72,6 +76,7 @@ bike
 billboard
 binder
 biplane
+bistro
 blanket
 blazer
 blender
@@ -88,14 +93,15 @@ bolt
 bonfire
 bonnet
 book
+bookbag
 bookcase
 bookend
 bookmark
 bookshelf
 bookstore
 boombox
+boomerang
 boot
-booth
 bottle
 bottlecap
 boulder
@@ -104,6 +110,7 @@ bowtie
 box
 boxcar
 bracelet
+breadbox
 breeze
 brick
 bridge
@@ -132,7 +139,6 @@ caboose
 cafe
 cafeteria
 calendar
-calzone
 camcorder
 camera
 camper
@@ -147,8 +153,8 @@ canteen
 canvas
 canyon
 cap
-cape
 car
+caravan
 card
 cardboard
 cardigan
@@ -160,13 +166,13 @@ carriage
 cart
 carton
 carwash
-casserole
 cassette
 castanet
 castle
 catamaran
 cauldron
 cave
+cavern
 cello
 chain
 chair
@@ -182,7 +188,6 @@ chest
 chime
 chimney
 chisel
-chocolate
 chopstick
 cinema
 circus
@@ -193,7 +198,6 @@ classroom
 clay
 cliff
 clipboard
-cloak
 clock
 clog
 closet
@@ -205,6 +209,7 @@ coaster
 coastline
 coat
 coatrack
+coffeepot
 cog
 coin
 colander
@@ -213,6 +218,7 @@ college
 column
 comb
 comet
+comforter
 comic
 compass
 computer
@@ -233,11 +239,11 @@ coupon
 courtyard
 cove
 cradle
-crate
 crater
 crayon
 crib
 crosswalk
+crossword
 crown
 crystal
 cup
@@ -262,9 +268,9 @@ dishcloth
 dishtowel
 dock
 dodgeball
+dogsled
 doll
 dollhouse
-dolly
 dome
 domino
 door
@@ -273,7 +279,6 @@ doorframe
 doorknob
 doormat
 doorstep
-doorstop
 doorway
 downpour
 downtown
@@ -326,6 +331,7 @@ firetruck
 flag
 flagpole
 flashcard
+flask
 flipflop
 flute
 fog
@@ -338,6 +344,8 @@ footstool
 forest
 fork
 forklift
+fortress
+fossil
 fountain
 frame
 freeway
@@ -390,7 +398,6 @@ hallway
 hamlet
 hammer
 hammock
-hamper
 handbag
 handball
 handbook
@@ -403,6 +410,7 @@ harp
 hat
 hatbox
 hatchback
+haystack
 headband
 headboard
 headlamp
@@ -429,7 +437,6 @@ hoop
 hopscotch
 horizon
 hose
-hotdog
 hotel
 hotpot
 hotspring
@@ -444,7 +451,6 @@ ice
 iceberg
 icebox
 icecap
-icepop
 icerink
 icicle
 igloo
@@ -455,7 +461,6 @@ intercom
 iron
 island
 jacket
-jam
 jar
 jersey
 jet
@@ -465,7 +470,6 @@ jewel
 jigsaw
 journal
 joystick
-jug
 jukebox
 jumprope
 jumpsuit
@@ -473,7 +477,6 @@ jungle
 kayak
 kazoo
 keepsake
-ketchup
 kettle
 key
 keyboard
@@ -503,10 +506,10 @@ lampshade
 lantern
 laptop
 latch
-latte
 launchpad
 laundry
 lava
+lawn
 lawnmower
 ledge
 lens
@@ -516,10 +519,8 @@ library
 lid
 lifeboat
 lightbulb
-loaf
 lobby
 lock
-locker
 locket
 lodge
 loft
@@ -528,6 +529,7 @@ lookout
 loom
 lounge
 loveseat
+luggage
 lunchbox
 lunchroom
 magazine
@@ -556,7 +558,6 @@ mill
 minibus
 minivan
 mirror
-mitt
 mitten
 mixer
 moat
@@ -566,9 +567,7 @@ monument
 moon
 moonbeam
 mop
-moped
 mosaic
-motel
 motorbike
 motorboat
 motorhome
@@ -578,7 +577,6 @@ mud
 mug
 mural
 museum
-nacho
 nail
 napkin
 nebula
@@ -601,12 +599,11 @@ origami
 ornament
 oven
 overpass
+pacifier
 package
 paddle
-paddock
 padlock
 page
-paint
 painting
 palace
 pan
@@ -618,7 +615,6 @@ parade
 parasol
 parcel
 park
-parka
 passport
 path
 pathway
@@ -631,26 +627,29 @@ pencil
 pencilbox
 pendant
 pendulum
-pennant
+peninsula
 periscope
 phone
 photo
 piano
+piccolo
 pickup
 picnic
 picture
+piggybank
 pillar
 pillow
 pin
 pinata
 pinball
 pinwheel
-pita
 pitcher
+pitchfork
 pizzeria
 placemat
 planet
 plank
+planner
 plate
 platform
 platter
@@ -686,6 +685,7 @@ pump
 puppet
 purse
 pushcart
+pushpin
 putter
 puzzle
 pyramid
@@ -695,6 +695,7 @@ racetrack
 radar
 radiator
 radio
+raffle
 raft
 railing
 railroad
@@ -705,12 +706,14 @@ raindrop
 rainstorm
 rake
 ranch
+rattle
 ravine
 recliner
 recorder
 reef
 remote
 ribbon
+rickshaw
 ridge
 rink
 river
@@ -718,10 +721,8 @@ riverbank
 riverbed
 riverboat
 riverside
-rivet
 robot
 rock
-rocker
 rocket
 roller
 romper
@@ -737,7 +738,6 @@ runway
 sack
 sailboat
 sailplane
-salt
 sand
 sandal
 sandbar
@@ -746,11 +746,12 @@ sandpaper
 sandpit
 sandstorm
 satellite
-sauce
 saucepan
 saucer
 saw
+saxophone
 scanner
+scarecrow
 scarf
 school
 schoolbus
@@ -785,6 +786,7 @@ shovel
 shutter
 shuttle
 sideboard
+sidecar
 sidewalk
 signpost
 silo
@@ -803,6 +805,7 @@ sled
 sleet
 sleeve
 slide
+slideshow
 slipper
 slope
 sneaker
@@ -811,7 +814,6 @@ snow
 snowball
 snowbank
 snowboard
-snowcone
 snowdrift
 snowflake
 snowglobe
@@ -819,8 +821,8 @@ snowman
 snowshoe
 snowstorm
 snowsuit
+soap
 sock
-socket
 sofa
 softball
 spaceport
@@ -830,7 +832,6 @@ spatula
 speaker
 speedboat
 spinner
-spool
 spoon
 spotlight
 sprinkler
@@ -838,7 +839,6 @@ spyglass
 stadium
 staircase
 stamp
-staple
 stapler
 star
 stardust
@@ -852,9 +852,9 @@ steamship
 stencil
 stepstool
 stereo
-stew
 stick
 sticker
+stocking
 stone
 stopwatch
 store
@@ -882,7 +882,6 @@ sundial
 sundress
 sunhat
 sunrise
-sunroof
 sunroom
 sunset
 supernova
@@ -927,6 +926,7 @@ tote
 towel
 tower
 town
+townhall
 townhouse
 toybox
 toystore
@@ -949,7 +949,6 @@ tripod
 trolley
 trombone
 trophy
-trowel
 truck
 trumpet
 trunk
@@ -975,6 +974,7 @@ vent
 vest
 villa
 village
+vineyard
 violin
 visor
 volcano
@@ -984,7 +984,6 @@ wallet
 wand
 wardrobe
 warehouse
-washboard
 washer
 watch
 waterfall
@@ -1019,6 +1018,7 @@ yarn
 yearbook
 yoyo
 yurt
+zeppelin
 zipline
 zipper
 zoo

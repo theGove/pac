@@ -1,5 +1,5 @@
 {
-  "description": "n = big-endian uint32 of HKDF(code, \"pac/codewords/v1\", 4); words = adjectives[(n>>22)&1023], nouns1[(n>>12)&1023], nouns2[(n>>2)&1023]. Blocked phrases retry with info \"pac/codewords/v1/<attempt>\".",
+  "description": "n = big-endian uint32 of HKDF(code, \"pac/codewords/v1\", 4); words = adjectives[(n>>22)&1023], nouns1[(n>>12)&1023], nouns2[(n>>2)&1023]. A phrase matching a blocklist entry (three tokens, * matches any word) retries with info \"pac/codewords/v1/<attempt>\".",
   "list_version": "v1",
   "vectors": [
     {
@@ -7,54 +7,64 @@
       "n": 2904116544,
       "attempt": 0,
       "words": [
-        "rustic",
-        "hatchling",
+        "rural",
+        "hawk",
         "steam"
       ],
-      "phrase": "Rustic Hatchling Steam"
+      "phrase": "Rural Hawk Steam"
     },
     {
       "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
       "n": 2301730833,
       "attempt": 0,
       "words": [
-        "nubby",
-        "sable",
+        "nocturnal",
+        "saguaro",
         "airliner"
       ],
-      "phrase": "Nubby Sable Airliner"
+      "phrase": "Nocturnal Saguaro Airliner"
     },
     {
       "code": "ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
       "n": 1635405206,
       "attempt": 0,
       "words": [
-        "herbal",
-        "terrapin",
+        "heartfelt",
+        "terrier",
         "streetcar"
       ],
-      "phrase": "Herbal Terrapin Streetcar"
+      "phrase": "Heartfelt Terrier Streetcar"
     },
     {
       "code": "23456723456723456723456723",
       "n": 733436722,
       "attempt": 0,
       "words": [
-        "crafty",
-        "starfruit",
-        "riverbank"
+        "cozy",
+        "starling",
+        "ridge"
       ],
-      "phrase": "Crafty Starfruit Riverbank"
+      "phrase": "Cozy Starling Ridge"
     }
   ],
   "blocklist_retry": {
     "code": "K7QM4XRT2WPLZ3BNC5DFGHJ6VY",
-    "extra_blocked_phrase": "nubby sable airliner",
+    "extra_blocked_phrase": "nocturnal saguaro airliner",
     "attempt": 1,
     "words": [
-      "alight",
-      "tigress",
-      "dustpan"
+      "airborne",
+      "tiramisu",
+      "dugout"
+    ]
+  },
+  "blocklist_wildcard": {
+    "code": "ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+    "extra_blocked_entry": "heartfelt * *",
+    "attempt": 1,
+    "words": [
+      "sprinting",
+      "albatross",
+      "roller"
     ]
   }
 }
