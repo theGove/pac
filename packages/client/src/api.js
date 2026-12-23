@@ -14,8 +14,6 @@ export const api = {
   catalog: () => call('/catalog.json'),
   register: (p) => post('/profiles', p),
   event: (lookupId, rec) => post(`/profiles/${lookupId}/events`, rec),
-  check: (id) => call(`/checks/${encodeURIComponent(id)}`),
-  submitCheck: (id, body) => post(`/checks/${encodeURIComponent(id)}/submit`, body),
   authorize: (body) => post('/authorizations', body),
   registry: () => call('/registry/vendors'),
   registryFile: (path) => call(`/registry/log/${path}`).then((b) => new Uint8Array(b)),

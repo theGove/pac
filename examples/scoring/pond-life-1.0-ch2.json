@@ -1,0 +1,33 @@
+{
+  "manifest": {
+    "vendor_id": "pacport-dev-checks",
+    "assessment_id": "pond-life-1.0-ch2",
+    "version": "1",
+    "title": "Check: Who Lives There",
+    "kind": "check",
+    "book": "pond-life",
+    "edition": "1.0",
+    "chapter": 2
+  },
+  "items": [
+    {
+      "id": "q1",
+      "kind": "choice",
+      "prompt": "What is life in a pond built on?",
+      "choices": [
+        "Fish",
+        "Plants and algae",
+        "Frogs",
+        "Mud"
+      ],
+      "answer": 1
+    },
+    {
+      "id": "q2",
+      "kind": "short",
+      "prompt": "Which insect's young live underwater as nymphs before becoming winged adults? (one word)",
+      "max_length": 20,
+      "answer": "dragonfly"
+    }
+  ]
+}

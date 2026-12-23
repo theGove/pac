@@ -30,8 +30,9 @@ signed list), as in
 | `@pacport/connector` | Each university | The LTI 1.3 tool: issues codes, launches course mode, reads the results feed, writes grades; also `pacport-csv` |
 | `@pacport/client` | Operators | The course-mode web app: no login, book content checked against signed manifests |
 | `@pacport/publisher` | Publishers | Builds, signs and verifies release bundles |
-| `@pacport/registry` | Steward; read by everyone | Signed registry entries for operators, vendor keys and publisher keys, and the checks on them |
+| `@pacport/registry` | Steward; read by everyone | Signed registry entries for operators, vendor keys, publisher keys, scorers and scoring packages, and the checks on them |
 | `@pacport/vendor-sdk` | Assessment vendors | Checks operator authorizations, seals and signs results, returns them to the operator |
+| `@pacport/scorer` | Scorers; vendors build packages with it | Scoring packages (signed manifest, items, answer key, WebAssembly module), the shared runner, a stock fixed-answer module, and the scorer service that runs packages for vendors and operators |
 | `dev-operator` | Developers | A small operator for tests and the test deployment, not for production |
 | `dev-vendor` | Developers | A sample assessment vendor, framed in course mode (transport option A) |
 
@@ -42,12 +43,16 @@ signed list), as in
 2. A student opens it in the LMS. The connector finds or issues their code for that course, shows three code words,
    and opens course mode in a new tab with the code in the URL fragment, which browsers never send to a server.
 3. Course mode derives a lookup ID and keys from the code, registers the profile with the operator (lookup ID and
-   public keys only), and records events and check results sealed to the student's own key.
+   public keys only), and records events sealed to the student's own key.
 4. For an assessment, course mode derives a per-assessment key and asks the operator for a signed authorization
    that carries that public key and a return handle but no lookup ID. The vendor's page runs in a sandboxed frame,
    scores the answers, seals the result to the per-assessment key, signs it, and sends it to the operator.
+   Comprehension checks, and any assessment the operator writes itself, go the same way through a **scorer**: a
+   separate party that runs the author's scoring package (WebAssembly, no imports) and signs the result, so the
+   operator never sees an answer or a score (P8).
 5. The operator publishes every record as ciphertext. The connector downloads 3-character prefix buckets, keeps the
-   records it issued, decrypts and verifies them (vendor signatures against the steward's registry), and posts scores
+   records it issued, decrypts and verifies them (vendor and scorer signatures, and scorers' packages, against the
+   steward's registry), and posts scores
    through Assignment and Grade Services.
 
 ## Design choices
@@ -85,6 +90,7 @@ signed list), as in
 | 2026-11-30 | Specification drafted |
 | 2026-12-22 | Milestone 1 (core, vectors, cross-check) and milestone 2 (Canvas connector, client, `pacport-csv`) built and tested end to end against a real Canvas |
 | 2026-12-22 | Milestone 3, first part: registry (as a signed list), vendor SDK, sample vendor, assessments through option A; a vendor quiz graded in Canvas end to end |
+| 2026-12-23 | Scorers, phase A: the scorer role and P8 in the specification; scoring packages, the shared runner, a stock module built from AssemblyScript, the scorer service; comprehension checks moved off the dev operator; registry entries for scorers and packages; scorer conformance checks |
 | 2026-12-22 | Most of milestone 4: the registry log on tiles with witness cosignatures; publisher, vendor and operator keys from it; JSON Schemas; conformance suite v1 for operators, vendors, client releases and connectors; a Workers adapter for the connector; the edition prompt and retention |
 
 What is built, and what is not yet, is in [implementation-notes.md](implementation-notes.md).
@@ -92,5 +98,6 @@ What is built, and what is not yet, is in [implementation-notes.md](implementati
 ## Open questions
 
 - Who is the steward organization, and when do the repositories move there?
-- The 28 places where the draft specification was silent were written into it on December 23, 2026 (see [implementation-notes.md](implementation-notes.md)). Still open before v1: two independent witnesses, the final read of the word lists, and the [scorer proposal](https://github.com/technology-learning-company/ed-tech-design/blob/master/pac-scorer.md).
+- The 28 places where the draft specification was silent were written into it on December 23, 2026 (see [implementation-notes.md](implementation-notes.md)). Still open before v1: two independent witnesses and the final read of the word lists.
+- Scorers ([decisions and plan](https://github.com/technology-learning-company/ed-tech-design/blob/master/pac-scorer.md)): phase A is built; university-hosted scorers and the re-run check (B), enclave scorers (C), and outside services with the `long` item kind (D) are next. useMyCloud runs the first central scorer, and P8 is not met until it is separate from PrivaCourse or another organization takes the role.
 - Word lists v1 had a first review on December 23, 2026 (look-alikes, sensitive words, basic colors, a wildcard blocklist). The homophone rule was narrowed the same day to words that could fill the same slot, which let everyday words (bear, deer, horse, pear, bread) replace most obscure ones in `nouns1`; 22 less familiar words remain. A final read comes before freezing.

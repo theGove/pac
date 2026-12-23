@@ -20,6 +20,7 @@
       "plaintext": {
         "v": 1,
         "type": "assessment_result",
+        "vendor_id": "vendor-a",
         "assessment_id": "quiz-3",
         "score": 8,
         "max_score": 10,
@@ -32,8 +33,8 @@
         "date": "2026-11-23"
       },
       "eph_secret": "RTHb9D9BWLCNxeIcfDpSLQgkU4dDYX9MmQ9oSCj9Vp8",
-      "ciphertext": "HL0ZjNxe02aHLPuiBG6TmCjce5M_fx95l8KOjn-Dn1NbFCSEQfPSxtZmMhdpdbyzNLdhqJEy8Y_3qjft_4JkulyvOJ_gEO8HFoBaFY6qq7Knx1nR0B0Fte1J5_Kgnphz17PswSGJlWUOxxJikeoeN0gIj4ZbTUJvWAoce-13hraf9d5_SdqKyzbAET4FAGtDHG_8g3qcafuE8Xdddyj7JqnG3cT1ESMXMlu98w5CKQ5IuD-vN1XQH__brp_nVVCoLlP-_g",
-      "signature": "jIgZN4-FCE4Lpl74XzknRGXeq1Z1UNazJHNVZrp2L_0Kl5jmZUIpSTiobj8RdzfLgzcg3WBc5hBFCCJfvQpvDg",
+      "ciphertext": "HL0ZjNxe02aHLPuiBG6TmCjce5M_fx95l8KOjn-Dn1PZeMveg4mPoSbOpSyBg8j3NLdhqJEy8Y_3qjft_4JkulyvOJ_gEO8HFoBaFY6qq7Knx1nR0B0Fte1J5_Kgnphz17PswSGJlWUOxxJikeoeN0gIj4ZbTUJvWAoce-13hraf9d5_SdqKyzbAET4FAGtDHG_8g3qcafuE8Xdddyj7JqnG3cT1ESMXMlu98w5CKQ5IuD-vN1XQH__brp_nVVCoLlP-r0XmoQoJV6sx51bZacmCJQEvbnHsM04c",
+      "signature": "zFBfMj2rLnBVa5yAV0PB5VCGNKBoOqb-AT9Dc2Kd6BZZe_NA5TN_pxI_MbC2Ow1U_uMlq7y1pBUmIBFLPvgQAQ",
       "vendor_key_id": "519763f542d1e1a8322322e50ff54a81e06bbccdb7909ec17f3a0d6a3ad6c2aa",
       "record_date": "2026-11-23",
       "expect": "ok"
@@ -46,6 +47,7 @@
       "plaintext": {
         "v": 1,
         "type": "assessment_result",
+        "vendor_id": "vendor-a",
         "assessment_id": "quiz-3",
         "score": 8,
         "max_score": 10,
@@ -58,8 +60,8 @@
         "date": "2026-11-23"
       },
       "eph_secret": "RTHb9D9BWLCNxeIcfDpSLQgkU4dDYX9MmQ9oSCj9Vp8",
-      "ciphertext": "HL0ZjNxe02aHLPuiBG6TmCjce5M_fx95l8KOjn-Dn1NbFCSEQfPSxtZmMhdpdbyzNLdhqJEy8Y_3qjft_4JkulyvOJ_gEO8HFoBaFY6qq7Knx1nR0B0Fte1J5_Kgnphz17PswSGJlWUOxxJikeoeN0gIj4ZbTUJvWAoce-13hraf9d5_SdqKyzbAET4FAGtDHG_8g3qcafuE8Xdddyj7JqnG3cT1ESMXMlu98w5CKQ5IuD-vN1XQH__brp_nVVCoLlP-_g",
-      "signature": "jIgZN4-FCE4Lpl74XzknRGXeq1Z1UNazJHNVZrp2L_0Kl5jmZUIpSTiobj8RdzfLgzcg3WBc5hBFCCJfvQpvDg",
+      "ciphertext": "HL0ZjNxe02aHLPuiBG6TmCjce5M_fx95l8KOjn-Dn1PZeMveg4mPoSbOpSyBg8j3NLdhqJEy8Y_3qjft_4JkulyvOJ_gEO8HFoBaFY6qq7Knx1nR0B0Fte1J5_Kgnphz17PswSGJlWUOxxJikeoeN0gIj4ZbTUJvWAoce-13hraf9d5_SdqKyzbAET4FAGtDHG_8g3qcafuE8Xdddyj7JqnG3cT1ESMXMlu98w5CKQ5IuD-vN1XQH__brp_nVVCoLlP-r0XmoQoJV6sx51bZacmCJQEvbnHsM04c",
+      "signature": "zFBfMj2rLnBVa5yAV0PB5VCGNKBoOqb-AT9Dc2Kd6BZZe_NA5TN_pxI_MbC2Ow1U_uMlq7y1pBUmIBFLPvgQAQ",
       "vendor_key_id": "519763f542d1e1a8322322e50ff54a81e06bbccdb7909ec17f3a0d6a3ad6c2aa",
       "record_date": "2026-12-02",
       "expect": "revoked_key"
@@ -72,6 +74,7 @@
       "plaintext": {
         "v": 1,
         "type": "assessment_result",
+        "vendor_id": "vendor-a",
         "assessment_id": "quiz-3",
         "score": 8,
         "max_score": 10,
@@ -84,8 +87,8 @@
         "date": "2026-11-23"
       },
       "eph_secret": "RTHb9D9BWLCNxeIcfDpSLQgkU4dDYX9MmQ9oSCj9Vp8",
-      "ciphertext": "HL0ZjNxe02aHLPuiBG6TmCjce5M_fx95l8KOjn-Dn1NbFCSEQfPSxtZmMhdpdbyzNLdhqJEy8Y_3qjft_4JkulyvOJ_gEO8HFoBaFY6qq7Knx1nR0B0Fte1J5_Kgnphz17PswSGJlWUOxxJikeoeN0gIj4ZbTUJvWAoce-13hraf9d5_SdqKyzbAET4FAGtDHG_8g3qcafuE8Xdddyj7JqnG3cT1ESMXMlu98w5CKQ5IuD-vN1XQH__brp_nVVCoLlP-_g",
-      "signature": "jYgZN4-FCE4Lpl74XzknRGXeq1Z1UNazJHNVZrp2L_0Kl5jmZUIpSTiobj8RdzfLgzcg3WBc5hBFCCJfvQpvDg",
+      "ciphertext": "HL0ZjNxe02aHLPuiBG6TmCjce5M_fx95l8KOjn-Dn1PZeMveg4mPoSbOpSyBg8j3NLdhqJEy8Y_3qjft_4JkulyvOJ_gEO8HFoBaFY6qq7Knx1nR0B0Fte1J5_Kgnphz17PswSGJlWUOxxJikeoeN0gIj4ZbTUJvWAoce-13hraf9d5_SdqKyzbAET4FAGtDHG_8g3qcafuE8Xdddyj7JqnG3cT1ESMXMlu98w5CKQ5IuD-vN1XQH__brp_nVVCoLlP-r0XmoQoJV6sx51bZacmCJQEvbnHsM04c",
+      "signature": "zVBfMj2rLnBVa5yAV0PB5VCGNKBoOqb-AT9Dc2Kd6BZZe_NA5TN_pxI_MbC2Ow1U_uMlq7y1pBUmIBFLPvgQAQ",
       "vendor_key_id": "519763f542d1e1a8322322e50ff54a81e06bbccdb7909ec17f3a0d6a3ad6c2aa",
       "record_date": "2026-11-23",
       "expect": "bad_signature"

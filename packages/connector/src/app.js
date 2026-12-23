@@ -179,7 +179,7 @@ ${pending.map((x) => `<tr><td>${esc(x.title ?? x.book)}${x.chapter ? `, chapter 
 <tr><th>Results received</th><td>${results.length}${avg != null ? ` (average ${avg}%)` : ''}</td></tr>
 <tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync. Students may retake; the best score counts.' : 'Not graded.'}</td></tr></table>
 ${sync}
-<p class="muted">Each result is signed by the vendor and checked against the vendor key registry. The vendor never learns who the student is.</p>`);
+<p class="muted">Each result is signed by the vendor, or by the scorer that ran the vendor's scoring package, and checked against the registry. Neither learns who the student is.</p>`);
     }
     const rows = all.filter((x) => x.book === p.book && (p.chapter == null || x.chapter === p.chapter));
     const completed = rows.filter((r) => r.type === 'chapter_complete').length;

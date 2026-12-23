@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/scoring-manifest.json",
+  "title": "PAC scoring package manifest (manifest.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "vendor_id",
+    "assessment_id",
+    "version",
+    "title",
+    "kind",
+    "abi",
+    "items_sha256",
+    "data_sha256",
+    "module_sha256",
+    "services",
+    "limits"
+  ],
+  "properties": {
+    "format": {
+      "const": "pac-scoring-package/1"
+    },
+    "vendor_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "assessment_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "kind": {
+      "enum": [
+        "assessment",
+        "check"
+      ]
+    },
+    "book": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "edition": {
+      "type": "string",
+      "pattern": "^[0-9A-Za-z.-]{1,32}$"
+    },
+    "chapter": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "abi": {
+      "const": "pac-score/1"
+    },
+    "items_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "data_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "module_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "services": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_mib",
+        "time_ms"
+      ],
+      "properties": {
+        "memory_mib": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "time_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "check"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "book",
+      "edition",
+      "chapter"
+    ]
+  }
+}

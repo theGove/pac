@@ -1,17 +1,16 @@
 {
   "pond-life-1.0-ch1": {
-    "title": "Check: What Makes a Pond", "book": "pond-life", "edition": "1.0", "chapter": 1,
-    "items": [
-      { "id": "q1", "kind": "choice", "prompt": "What mainly separates a pond from a lake?", "choices": ["Ponds are salty", "Sunlight reaches the bottom across most of a pond", "Ponds have no plants", "Lakes are always man-made"], "answer": 1 },
-      { "id": "q2", "kind": "choice", "prompt": "Why do many animals depend on seasonal ponds?", "choices": ["They are warmer", "Fish cannot survive there to eat their eggs", "They never freeze", "They have more salt"], "answer": 1 },
-      { "id": "q3", "kind": "numeric", "prompt": "How many rough zones does the chapter describe?", "answer": 3 }
-    ]
+    "vendor_id": "pacport-dev-checks",
+    "title": "Check: What Makes a Pond",
+    "book": "pond-life",
+    "edition": "1.0",
+    "chapter": 1
   },
   "pond-life-1.0-ch2": {
-    "title": "Check: Who Lives There", "book": "pond-life", "edition": "1.0", "chapter": 2,
-    "items": [
-      { "id": "q1", "kind": "choice", "prompt": "What is life in a pond built on?", "choices": ["Fish", "Plants and algae", "Frogs", "Mud"], "answer": 1 },
-      { "id": "q2", "kind": "short", "prompt": "Which insect's young live underwater as nymphs before becoming winged adults? (one word)", "max_length": 20, "answer": "dragonfly" }
-    ]
+    "vendor_id": "pacport-dev-checks",
+    "title": "Check: Who Lives There",
+    "book": "pond-life",
+    "edition": "1.0",
+    "chapter": 2
   }
 }

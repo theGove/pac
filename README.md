@@ -24,7 +24,8 @@ published; do not deploy any of this with real students.
 | [packages/publisher](packages/publisher) | `@pacport/publisher`: build, sign and verify release bundles | Apache-2.0 |
 | [packages/registry](packages/registry) | `@pacport/registry`: registry entries, the steward-signed list and the tlog-tiles log with witness cosignatures, plus `pacport-registry` | Apache-2.0 |
 | [packages/vendor-sdk](packages/vendor-sdk) | `@pacport/vendor-sdk`: for assessment vendors (authorizations, sealed results) | Apache-2.0 |
-| [packages/conformance](packages/conformance) | `@pacport/conformance`: conformance suite v1 (draft): schema checks, `pacport-conformance operator <url>` `pacport-conformance vendor <operator-url>` `pacport-conformance client <operator-url>` and `pacport-conformance connector <url>` | Apache-2.0 |
+| [packages/scorer](packages/scorer) | `@pacport/scorer`: scoring packages, the shared WebAssembly runner, a stock module, and the scorer service (`pacport-scorer pack` and `check`) | Apache-2.0 |
+| [packages/conformance](packages/conformance) | `@pacport/conformance`: conformance suite v1 (draft): schema checks, `pacport-conformance operator <url>` `pacport-conformance vendor <operator-url>` `pacport-conformance scorer <operator-url>` `pacport-conformance client <operator-url>` and `pacport-conformance connector <url>` | Apache-2.0 |
 | [packages/dev-operator](packages/dev-operator) | A minimal operator for development and tests. Not a production operator | Apache-2.0 |
 | [packages/dev-vendor](packages/dev-vendor) | A sample assessment vendor for development and tests | Apache-2.0 |
 | [examples/books/pond-life](examples/books/pond-life) | A tiny sample book used in tests | CC BY 4.0 |

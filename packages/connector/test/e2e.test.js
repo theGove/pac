@@ -146,7 +146,7 @@ describe('connector end to end', () => {
     expect(await again.text()).toContain(frag.get('c'));
   });
 
-  it('client protocol: register, complete the chapter, take the check', async () => {
+  it('client protocol: register and complete the chapter; the operator scores no checks', async () => {
     const k = await core.deriveProfile(code);
     const post = (path, body) => operator(new Request(`${OPS}${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }));
     expect((await post('/profiles', { lookup_id: k.lookupId, sign_pub: core.toB64u(k.signPub), enc_pub: core.toB64u(k.encPub) })).status).toBe(201);
@@ -154,18 +154,19 @@ describe('connector end to end', () => {
     expect((await post(`/profiles/${k.lookupId}/events`, ev)).status).toBe(201);
     const bad = core.sealRecord({ v: 1, type: 'chapter_complete', book: 'pond-life', chapter: 2, date: '2026-12-22' }, k.encPub, core.newSigningKey().secret);
     expect((await post(`/profiles/${k.lookupId}/events`, bad)).status).toBe(403);
-    const answers = [{ id: 'q1', value: 1 }, { id: 'q2', value: 0 }, { id: 'q3', value: 3 }];
-    const r = await post('/checks/pond-life-1.0-ch1/submit', { lookup_id: k.lookupId, answers, signature: core.signCanonical({ check_id: 'pond-life-1.0-ch1', lookup_id: k.lookupId, answers }, k.signSecret) });
-    expect(await r.json()).toMatchObject({ score: 2, max_score: 3 });
+    // P8: checks are scoring packages run by a scorer (see scorer.test.js); with no registry and no scorer, none is offered.
+    expect((await post('/checks/pond-life-1.0-ch1/submit', { lookup_id: k.lookupId, answers: [] })).status).toBe(404);
+    const cat = await (await operator(new Request(`${OPS}/catalog.json`))).json();
+    expect(cat.books[0].chapters.some((c) => c.check_id)).toBe(false);
   });
 
   it('feed sync decrypts results and posts the grade', async () => {
     outbound = [];
     const out = await conn.syncAll();
-    expect(out['dev-operator']).toMatchObject({ stored: 3, failed: 0 });
+    expect(out['dev-operator']).toMatchObject({ stored: 2, failed: 0 });
     expect(out.grades.posted).toBe(1);
     expect(scores).toHaveLength(1);
-    expect(scores[0]).toMatchObject({ lineitem: '7', userId: 'student-1', scoreGiven: 66.67, scoreMaximum: 100, gradingProgress: 'FullyGraded' });
+    expect(scores[0]).toMatchObject({ lineitem: '7', userId: 'student-1', scoreGiven: 100, scoreMaximum: 100, gradingProgress: 'FullyGraded' });
     expect(tokenRequests[0]).toBe('https://purl.imsglobal.org/spec/lti-ags/scope/score');
     // only public feed reads and the LMS's own endpoints
     expect(new Set(outbound)).toEqual(new Set(['operator.test', 'lms.test']));

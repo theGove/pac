@@ -19,6 +19,7 @@
     "@electric-sql/pglite": "0.6.4",
     "@types/node": "24.19.5",
     "ajv": "8.20.0",
+    "assemblyscript": "0.28.21",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.1.2"

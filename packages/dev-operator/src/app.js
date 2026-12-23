@@ -1,13 +1,15 @@
 /**
  * Development operator. Implements the operator side of PAC that PacPort's client and connector
- * talk to: profiles, events, comprehension checks, the open feed (prefix and snapshot), the catalog
- * and a mirror of signed release bundles. It keeps no IP addresses and writes no access log.
+ * talk to: profiles, events, authorizations for assessments and comprehension checks, the open feed
+ * (prefix and snapshot), the catalog and a mirror of signed release bundles. It keeps no IP addresses
+ * and writes no access log. It scores nothing (P8): its comprehension checks are scoring packages that a
+ * scorer runs, and so is any assessment written by a vendor that it runs.
  */
 import { gzipSync } from 'node:zlib';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  canonicalJson, fromB64u, keyId, publicKeyFor, seal, signBytes, signCanonical, toB64u, utf8, canonicalBytes,
+  canonicalJson, fromB64u, keyId, publicKeyFor, signCanonical, toB64u,
   verifyBytes, verifyCanonical, sha256, toHex, signAuthorization, newHandle, MAX_AUTHORIZATION_SECONDS,
 } from '@pacport/core';
 
@@ -23,7 +25,8 @@ export const PREFIX_LENGTH = 3;
 /**
  * @param {{ db: import('node:sqlite').DatabaseSync, operatorId: string, name?: string, publicUrl: string,
  *   courseModeOrigin: string, clientManifestUrl?: string, authSecret: Uint8Array, bundlesDir: string,
- *   checks: Record<string, any>, today?: () => string,
+ *   checks: Record<string, { vendor_id: string, book: string, edition: string, chapter: number, title?: string }>,
+ *   today?: () => string,
  *   assessments?: { vendor_id: string, assessment_id: string, title: string }[],
  *   registry?: () => Promise<any>, registryDoc?: () => any, now?: () => number, profileExpiryDays?: number,
  *   registryLogDir?: string }} o
@@ -35,7 +38,7 @@ export async function createOperator(o) {
   const authKeyId = await keyId(authPub);
   const limiter = rateLimiter(120, 60_000);
   const nowSec = () => Math.floor((o.now?.() ?? Date.now()) / 1000);
-  const assessments = o.assessments ?? [];
+  const assessments_ = o.assessments ?? [];
 
   /** @type {Record<string, any>} node:sqlite statements; rows are plain objects */
   const q = {
@@ -49,7 +52,7 @@ export async function createOperator(o) {
     upTo: db.prepare('SELECT body FROM records WHERE date <= ? ORDER BY lookup_id, seq'),
     del: db.prepare('DELETE FROM profiles WHERE lookup_id = ?'),
     delRecords: db.prepare('DELETE FROM records WHERE lookup_id = ?'),
-    insertHandle: db.prepare('INSERT INTO handles (handle, lookup_id, vendor_id, assessment_id, exp) VALUES (?, ?, ?, ?, ?)'),
+    insertHandle: db.prepare('INSERT INTO handles (handle, lookup_id, vendor_id, assessment_id, exp, package, kind) VALUES (?, ?, ?, ?, ?, ?, ?)'),
     handle: db.prepare('SELECT * FROM handles WHERE handle = ?'),
     retireHandle: db.prepare('DELETE FROM handles WHERE handle = ?'),
     purgeHandles: db.prepare('DELETE FROM handles WHERE exp <= ?'),
@@ -88,7 +91,29 @@ export async function createOperator(o) {
     try { return JSON.parse(text); } catch { throw Object.assign(new Error('invalid_json'), { status: 400 }); }
   }
 
-  function catalog() {
+  /**
+   * Who scores an assessment (spec: Scoring flow): a scorer, when the registry has a scoring package for it
+   * with a central or enclave scorer allowed; otherwise the vendor itself, unless the vendor is this
+   * operator's own (P8), in which case it is not offered at all.
+   */
+  const checkVendors = new Set(Object.values(o.checks).map((c) => c.vendor_id));
+  function offerFor(reg, vendorId, assessmentId) {
+    if (!reg) return null;
+    const date = today();
+    for (const pk of reg.packagesFor(vendorId, assessmentId, date)) {
+      for (const sid of pk.scorers) {
+        const sc = reg.scorer(sid, date);
+        if (sc && sc.kind !== 'university') return { frame_url: `${sc.origin.replace(/\/$/, '')}/pac/v1/frame`, package: pk.package, scorer_name: sc.name };
+      }
+    }
+    if (checkVendors.has(vendorId) || reg.entries.some((e) => e.type === 'vendor_key' && e.vendor_id === vendorId && e.operator_id === o.operatorId)) return null;
+    const v = reg.vendors(date).find((e) => e.vendor_id === vendorId);
+    return v && !reg.operatedVendor(vendorId) ? { frame_url: `${v.origin.replace(/\/$/, '')}/pac/v1/frame`, vendor_name: v.name } : null;
+  }
+
+  async function catalog() {
+    const reg = o.registry ? await o.registry() : null;
+    const checkFor = (book, edition, chapter) => Object.entries(o.checks).find(([id, c]) => c.book === book && c.edition === edition && c.chapter === chapter && offerFor(reg, c.vendor_id, id));
     const books = [];
     if (existsSync(o.bundlesDir)) for (const book of readdirSync(o.bundlesDir)) {
       for (const edition of readdirSync(join(o.bundlesDir, book))) {
@@ -97,36 +122,19 @@ export async function createOperator(o) {
         const m = JSON.parse(readFileSync(mf, 'utf8'));
         books.push({
           book_id: m.book_id, edition: m.edition, title: m.title, publisher_id: m.publisher_id,
-          chapters: m.toc.map((c) => ({ chapter: c.chapter, title: c.title, check_id: checkFor(m.book_id, m.edition, c.chapter) })),
+          chapters: m.toc.map((c) => {
+            const ch = checkFor(m.book_id, m.edition, c.chapter);
+            return { chapter: c.chapter, title: c.title, ...(ch ? { check_id: ch[0], check_vendor_id: ch[1].vendor_id } : {}) };
+          }),
         });
       }
     }
-    return { operator_id: o.operatorId, books, assessments: [] };
-  }
-  async function catalogWithAssessments() {
-    const c = catalog();
-    const reg = o.registry ? await o.registry() : null;
-    if (!reg) return c;
-    for (const a of assessments) {
-      const v = reg.vendors(today()).find((e) => e.vendor_id === a.vendor_id);
-      if (v) c.assessments.push({ vendor_id: a.vendor_id, assessment_id: a.assessment_id, title: a.title, vendor_name: v.name, frame_url: `${v.origin.replace(/\/$/, '')}/pac/v1/frame` });
+    const assessments = [];
+    for (const a of assessments_) {
+      const offer = offerFor(reg, a.vendor_id, a.assessment_id);
+      if (offer) assessments.push({ vendor_id: a.vendor_id, assessment_id: a.assessment_id, title: a.title, vendor_name: offer.vendor_name ?? offer.scorer_name, frame_url: offer.frame_url });
     }
-    return c;
-  }
-  const checkFor = (book, edition, chapter) =>
-    Object.entries(o.checks).find(([, c]) => c.book === book && c.edition === edition && c.chapter === chapter)?.[0];
-
-  function scoreCheck(check, answers) {
-    const given = new Map((Array.isArray(answers) ? answers : []).map((a) => [String(a.id), a.value]));
-    const item_results = check.items.map((it) => {
-      const v = given.get(it.id);
-      let correct = false;
-      if (it.kind === 'choice') correct = v === it.answer;
-      else if (it.kind === 'numeric') correct = typeof v === 'number' && Math.abs(v - it.answer) <= (it.tolerance ?? 0);
-      else if (it.kind === 'short') correct = typeof v === 'string' && v.trim().toLowerCase() === String(it.answer).toLowerCase();
-      return { id: it.id, correct };
-    });
-    return { score: item_results.filter((r) => r.correct).length, max_score: check.items.length, item_results };
+    return { operator_id: o.operatorId, books, assessments };
   }
 
   const snapshots = new Map();
@@ -167,7 +175,7 @@ export async function createOperator(o) {
           feed_endpoint: o.publicUrl, catalog_url: `${o.publicUrl}/catalog.json`, client_manifest_url: o.clientManifestUrl,
           auth_key: { key_id: authKeyId, public_key: toB64u(authPub) }, profile_expiry_days: expiryDays,
         }, 200, publicHeaders);
-      if (path === '/catalog.json') return json(await catalogWithAssessments(), 200, publicHeaders);
+      if (path === '/catalog.json') return json(await catalog(), 200, publicHeaders);
       if ((r = m(/^\/registry\/log\/(checkpoint|tile\/(?:entries|\d+)\/(?:x\d{3}\/)*\d{3}(?:\.p\/\d+)?)$/)) && o.registryLogDir) {
         const file = join(o.registryLogDir, r[1]);
         if (!existsSync(file)) return err('not_found', 404);
@@ -222,29 +230,6 @@ export async function createOperator(o) {
         return json({ status: 'deleted' });
       }
 
-      // ---- comprehension checks: scored in memory, only the sealed result is kept
-      if ((r = m(/^\/checks\/([A-Za-z0-9._-]+)$/)) && request.method === 'GET') {
-        const c = o.checks[r[1]];
-        if (!c) return err('not_found', 404);
-        return json({ check_id: r[1], title: c.title, items: c.items.map(({ answer, tolerance, ...it }) => it) });
-      }
-      if ((r = m(/^\/checks\/([A-Za-z0-9._-]+)\/submit$/)) && request.method === 'POST') {
-        const c = o.checks[r[1]];
-        if (!c) return err('not_found', 404);
-        const b = await readJson(request);
-        const p = LOOKUP.test(b.lookup_id) && q.profile.get(b.lookup_id);
-        if (!p) return err('unknown_profile', 404);
-        const signed = { check_id: r[1], lookup_id: b.lookup_id, answers: b.answers };
-        if (!verifyCanonical(signed, b.signature, fromB64u(p.sign_pub))) return err('bad_signature', 403);
-        let result = scoreCheck(c, b.answers);
-        const plaintext = { v: 1, type: 'check_result', check_id: r[1], book: c.book, chapter: c.chapter, ...result, date: today() };
-        const ct = seal(canonicalBytes(plaintext), fromB64u(p.enc_pub));
-        append(b.lookup_id, 'check', { ciphertext: toB64u(ct), signature: signBytes(ct, o.authSecret), signer_key_id: authKeyId });
-        const reply = { score: result.score, max_score: result.max_score, item_results: result.item_results };
-        result = null; // plaintext answers and score are not kept
-        return json(reply);
-      }
-
       // ---- vendor assessments (spec: Authorization and return handle)
       if (path === '/authorizations' && request.method === 'POST') {
         const b = await readJson(request);
@@ -253,17 +238,20 @@ export async function createOperator(o) {
         if (!ID.test(b.vendor_id ?? '') || !ID.test(b.assessment_id ?? '') || !B64U.test(b.assess_pub ?? '') || fromB64u(b.assess_pub).length !== 32) return err('invalid_request');
         const signed = { action: 'authorize', lookup_id: b.lookup_id, vendor_id: b.vendor_id, assessment_id: b.assessment_id, assess_pub: b.assess_pub };
         if (!verifyCanonical(signed, b.signature, fromB64u(p.sign_pub))) return err('bad_signature', 403);
-        const offered = (await catalogWithAssessments()).assessments.find((a) => a.vendor_id === b.vendor_id && a.assessment_id === b.assessment_id);
+        // An assessment this operator offers, or one of its comprehension checks.
+        const check = o.checks[b.assessment_id]?.vendor_id === b.vendor_id ? o.checks[b.assessment_id] : null;
+        const listed = check || assessments_.some((a) => a.vendor_id === b.vendor_id && a.assessment_id === b.assessment_id);
+        const offered = listed && offerFor(o.registry ? await o.registry() : null, b.vendor_id, b.assessment_id);
         if (!offered) return err('not_found', 404);
         const iat = nowSec();
         const exp = iat + MAX_AUTHORIZATION_SECONDS;
         q.purgeHandles.run(iat);
         const handle = newHandle();
-        q.insertHandle.run(handle, b.lookup_id, b.vendor_id, b.assessment_id, exp);
+        q.insertHandle.run(handle, b.lookup_id, b.vendor_id, b.assessment_id, exp, offered.package ?? null, check ? 'check' : 'assessment');
         q.count.run(b.vendor_id, today().slice(0, 7));
         const authorization = signAuthorization({
           iss: o.operatorId, aud: b.vendor_id, assessment_id: b.assessment_id, assess_pub: b.assess_pub,
-          handle, jti: toB64u(crypto.getRandomValues(new Uint8Array(16))), iat, exp,
+          handle, jti: toB64u(crypto.getRandomValues(new Uint8Array(16))), iat, exp, ...(offered.package ? { package: offered.package } : {}),
         }, o.authSecret, authKeyId);
         return json({ authorization, frame_url: offered.frame_url, exp }, 201);
       }
@@ -272,14 +260,24 @@ export async function createOperator(o) {
         const h = typeof b.handle === 'string' && q.handle.get(b.handle);
         if (!h || h.exp <= nowSec()) return err('unknown_handle', 404);
         if (b.assessment_id !== h.assessment_id) return err('invalid_result');
-        if (typeof b.ciphertext !== 'string' || b.ciphertext.length > MAX_RESULT_CIPHERTEXT || !B64U.test(b.ciphertext) || typeof b.vendor_key_id !== 'string') return err('invalid_result');
+        if (typeof b.ciphertext !== 'string' || b.ciphertext.length > MAX_RESULT_CIPHERTEXT || !B64U.test(b.ciphertext)) return err('invalid_result');
+        const byScorer = typeof b.scorer_key_id === 'string';
+        if (byScorer === (typeof b.vendor_key_id === 'string')) return err('invalid_result');
+        // A result for a package must come from a scorer the package's registry entry allows; otherwise from the vendor.
+        if (byScorer !== !!h.package) return err('unknown_key', 403);
         const reg = o.registry ? await o.registry() : null;
-        const v = reg?.validAt(b.vendor_key_id, today());
-        if (!v?.ok || v.entry.type !== 'vendor_key' || v.entry.vendor_id !== h.vendor_id) return err('unknown_key', 403);
+        const date = today();
+        const v = reg?.validAt(byScorer ? b.scorer_key_id : b.vendor_key_id, date);
+        if (!v?.ok) return err('unknown_key', 403);
+        if (byScorer) {
+          const pk = reg.packageEntry(h.package, date);
+          if (v.entry.type !== 'scorer' || !pk || pk.vendor_id !== h.vendor_id || pk.assessment_id !== h.assessment_id || !pk.scorers.includes(v.entry.scorer_id)) return err('unknown_key', 403);
+        } else if (v.entry.type !== 'vendor_key' || v.entry.vendor_id !== h.vendor_id) return err('unknown_key', 403);
         if (!verifyBytes(fromB64u(b.ciphertext), b.signature, fromB64u(v.entry.public_key))) return err('bad_signature', 403);
         if (!q.profile.get(h.lookup_id)) { q.retireHandle.run(b.handle); return err('unknown_profile', 404); }
         q.retireHandle.run(b.handle);
-        append(h.lookup_id, 'assessment', { ciphertext: b.ciphertext, signature: b.signature, vendor_id: h.vendor_id, vendor_key_id: b.vendor_key_id });
+        append(h.lookup_id, h.kind === 'check' ? 'check' : 'assessment', { ciphertext: b.ciphertext, signature: b.signature, vendor_id: h.vendor_id,
+          ...(byScorer ? { scorer_key_id: b.scorer_key_id } : { vendor_key_id: b.vendor_key_id }) });
         return json({ status: 'stored' }, 201);
       }
 

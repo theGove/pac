@@ -37,9 +37,13 @@
       "plaintext": {
         "v": 1,
         "type": "check_result",
-        "check_id": "intro-bio/1e/ch3",
-        "score": 4,
-        "max_score": 5,
+        "vendor_id": "operator-checks",
+        "check_id": "intro-bio-1e-ch3",
+        "package": "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3",
+        "book": "intro-bio",
+        "chapter": 3,
+        "score": 1,
+        "max_score": 2,
         "item_results": [
           {
             "id": "q1",
@@ -50,13 +54,23 @@
             "correct": false
           }
         ],
+        "answers": [
+          {
+            "id": "q1",
+            "value": 2
+          },
+          {
+            "id": "q2",
+            "value": "frog"
+          }
+        ],
         "date": "2026-11-22"
       },
-      "canonical": "{\"check_id\":\"intro-bio/1e/ch3\",\"date\":\"2026-11-22\",\"item_results\":[{\"correct\":true,\"id\":\"q1\"},{\"correct\":false,\"id\":\"q2\"}],\"max_score\":5,\"score\":4,\"type\":\"check_result\",\"v\":1}",
+      "canonical": "{\"answers\":[{\"id\":\"q1\",\"value\":2},{\"id\":\"q2\",\"value\":\"frog\"}],\"book\":\"intro-bio\",\"chapter\":3,\"check_id\":\"intro-bio-1e-ch3\",\"date\":\"2026-11-22\",\"item_results\":[{\"correct\":true,\"id\":\"q1\"},{\"correct\":false,\"id\":\"q2\"}],\"max_score\":2,\"package\":\"a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3\",\"score\":1,\"type\":\"check_result\",\"v\":1,\"vendor_id\":\"operator-checks\"}",
       "eph_secret": "Tz-CZaPgfJKoQI_BdjTCCmMOro8pYAGC9ASzSqZaZs0",
       "eph_pub": "vBSsdcOpRTJX5jwBoPfULlvPhAXz-0qqk1_vM6BxJiQ",
-      "ciphertext": "vBSsdcOpRTJX5jwBoPfULlvPhAXz-0qqk1_vM6BxJiTFjJr8pGc9sz3CKTdOqyj-VLXWlh9DrRXXCwEUbExk4vXLCl1dr-4hdpVyJ2feYlvJM9Rmz2VdxBKXrcnGPrarNRMwbjHt3la7hEBEai6CEtnngqv7gnR-ZbEyv6UVIPfB_sj0YYG8S96Kf2WME34jr0rrRsrepSqQ49qLPEwnY96qJ6zF8GLRvY2wiQJkBV_K0YYU-TgMH6ynP9-gcFiSRgdQHQz2y2zuJ3dZODUX2FwvDLPZ5_ZVLT7jg_S4RQ",
-      "signature": "6L8jOCAjtuGD8eHqxPyTqZ0_V9NZ6tAnEKuj1p9M2ZbePgHedkpkz_hdStVHlNGbb1zEquxM7ZkDesFN_zOWDg"
+      "ciphertext": "vBSsdcOpRTJX5jwBoPfULlvPhAXz-0qqk1_vM6BxJiQr-E1xQU_O_EbiQPqQRrhTVLXUkAlXozjNTRl1NQdj8qWeBU4F4u0yZdt9OjHedEvQftshhDtdzADUqcbbLe34a0R5bmK73UmLkQdKQm7UA5SysvLjw3JiY6Y-5uVGO6eYuYe-aZXqFI7ZdHTdHWZpqUbya8bZ8zKI7NWTPUYmI96hKKeCrDOb8_KwiQtkCWWbiMtUrCgAB7G0YY79IBGSFUcZUif93nq5cSFJcmovyCE-BrLe7uEDIybh07vsFDgLYV7VM62e9HGCFviire41_MDMOxK4ZyI9Mb9pLTsaHEEIMRGbtuRXbwWsbSBCOe_ILsJiXxHC4R7idUecDvQl-UJjPaobz3GK-nE8bVJoM7BnUPsdXT27kfnxQ5mpRWmTCC20gbevLmVmf2ZGZ7gz1x6SEJWe45JUAjNf2vk2VkOdtvAinOS3Rjse1WaqwsvdxWGVffT4b1lSyzhdgz5Del6dH4vnhq5Wx2oLQIpa2Qzk7KsfHibnRjphxf3FpxBs8ljzyOk",
+      "signature": "VRZ2QXOwjSoOQ5fTKfkUhh4scJ3KRbYhgMaEXol-49vxIkAmAnbqPDPZ67EN9yZYwp2csbigl56vS58pcGZzAw"
     }
   ]
 }

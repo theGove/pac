@@ -31,6 +31,8 @@ jobs:
           OUT_DIR=/tmp/c2 node packages/client/scripts/build.js
           cmp /tmp/c1/.well-known/pac/client-release.json /tmp/c2/.well-known/pac/client-release.json
           diff -r /tmp/c1 /tmp/c2
+      - name: Stock scoring module matches its source (AssemblyScript, pinned)
+        run: npm run check:stock -w @pacport/scorer
       - name: Vectors are up to date
         run: |
           npm run vectors

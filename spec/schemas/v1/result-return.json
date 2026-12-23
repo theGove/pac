@@ -1,15 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/theGove/pac/blob/main/spec/schemas/v1/result-return.json",
-  "title": "PAC vendor result return: body of POST /results",
+  "title": "PAC result return: body of POST /results, from a vendor or a scorer",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "handle",
     "assessment_id",
     "ciphertext",
-    "signature",
-    "vendor_key_id"
+    "signature"
   ],
   "properties": {
     "handle": {
@@ -31,6 +30,22 @@
     "vendor_key_id": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "scorer_key_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
     }
-  }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "vendor_key_id"
+      ]
+    },
+    {
+      "required": [
+        "scorer_key_id"
+      ]
+    }
+  ]
 }

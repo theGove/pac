@@ -1,5 +1,5 @@
-# Test deployment: connector, dev operator, sample vendor, and a one-off job that builds the client,
-# the sample bundle and the registry list.
+# Test deployment: connector, dev operator, sample vendor, scorer, and a one-off job that builds the
+# client, the sample bundle, the scoring packages and the registry list.
 # Secrets come from .env next to this file (see .env.example). Caddy on the host terminates TLS.
 services:
   connector:
@@ -55,6 +55,28 @@ services:
       - ./out/registry:/registry:ro
     ports: ["127.0.0.1:8789:8789"]
 
+  # Runs the dev operator's comprehension checks (P8: the operator scores nothing). A real scorer is a
+  # separate organization from the operator, on its own infrastructure.
+  scorer:
+    image: pacport
+    restart: unless-stopped
+    command: ["node", "packages/scorer/src/server.js"]
+    environment:
+      SCORER_ID: pacport-test-scorer
+      SCORER_KEY_FILE: /keys/scorer.json
+      PACKAGES_DIR: /scoring
+      REGISTRY_LOG_URL: ${OPERATOR_URL}/registry/log
+      REGISTRY_ORIGIN: ${REGISTRY_ORIGIN:-pacport-test-registry}
+      STEWARD_KEY_FILE: /registry/steward-public.txt
+      REGISTRY_WITNESSES_FILE: /registry/witnesses.txt
+      USAGE_TOKEN: ${SCORER_USAGE_TOKEN:-}
+      PORT: "8790"
+    volumes:
+      - ./out/keys/scorer.json:/keys/scorer.json:ro
+      - ./out/scoring:/scoring:ro
+      - ./out/registry:/registry:ro
+    ports: ["127.0.0.1:8790:8790"]
+
   # docker compose run --rm build  -> writes ./out/client and ./out/bundles
   build:
     image: pacport
@@ -65,6 +87,7 @@ services:
       OPERATOR_URL: ${OPERATOR_URL}
       CLIENT_URL: ${CLIENT_URL}
       VENDOR_URL: ${VENDOR_URL:?set VENDOR_URL}
+      SCORER_URL: ${SCORER_URL:-}
       REGISTRY_ORIGIN: ${REGISTRY_ORIGIN:-pacport-test-registry}
       SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}
     volumes:

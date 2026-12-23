@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // pacport-registry: maintain a steward-signed registry list (development and pilot use).
 //   keygen <key-file>
-//   entry <type> --key-file <subject-key> --valid-from YYYY-MM-DD --field name=value ... > signed-entry.json
+//   entry <type> --key-file <subject-key> --valid-from YYYY-MM-DD --field name=value ... [--json-field name=<json>] > signed-entry.json
 //   countersign <signed-entry.json> --steward-key <file> --list <registry.json> [--issued YYYY-MM-DD]
 //   revoke <key-id> --from YYYY-MM-DD --reason <text> --steward-key <file> --list <registry.json>
 //   verify <registry.json> --steward-public <base64url>
@@ -21,7 +21,7 @@ import { buildLog, openLog, witnessCheckpoint, witnessVerifierKey } from '../src
 
 const [cmd, ...rest] = process.argv.slice(2);
 const { values: o, positionals: p } = parseArgs({ args: rest, allowPositionals: true, options: {
-  'key-file': { type: 'string' }, 'valid-from': { type: 'string' }, field: { type: 'string', multiple: true },
+  'key-file': { type: 'string' }, 'valid-from': { type: 'string' }, field: { type: 'string', multiple: true }, 'json-field': { type: 'string', multiple: true },
   'steward-key': { type: 'string' }, list: { type: 'string' }, issued: { type: 'string' }, from: { type: 'string' },
   reason: { type: 'string' }, 'steward-public': { type: 'string' }, origin: { type: 'string' }, out: { type: 'string' },
   witness: { type: 'string', multiple: true }, quorum: { type: 'string' }, 'witness-key': { type: 'string' }, 'witness-name': { type: 'string' }, state: { type: 'string' },
@@ -42,6 +42,7 @@ try {
     console.log(JSON.stringify({ public: toB64u(k.pub), key_id: await keyId(k.pub) }));
   } else if (cmd === 'entry') {
     const fields = Object.fromEntries((o.field ?? []).map((f) => [f.slice(0, f.indexOf('=')), f.slice(f.indexOf('=') + 1)]));
+    for (const f of o['json-field'] ?? []) fields[f.slice(0, f.indexOf('='))] = JSON.parse(f.slice(f.indexOf('=') + 1));
     process.stdout.write(JSON.stringify(await makeEntry(p[0], readKey(o['key-file']), fields, o['valid-from'] ?? today())) + '\n');
   } else if (cmd === 'countersign') {
     const signed = JSON.parse(readFileSync(p[0], 'utf8'));

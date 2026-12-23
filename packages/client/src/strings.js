@@ -27,6 +27,8 @@ export const S = {
   markedDone: 'Chapter marked complete',
   takeCheck: 'Take the comprehension check',
   checkScore: (s, m) => `Score: ${s} of ${m}`,
+  checkFor: (t) => `Check: ${t}`,
+  scored: 'Your score also goes to your school.',
   submit: 'Submit answers',
   back: 'Back to course',
   settings: 'Settings',

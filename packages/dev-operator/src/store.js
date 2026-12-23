@@ -13,9 +13,14 @@ export function openStore(path) {
     CREATE INDEX IF NOT EXISTS records_date ON records(date);
     -- Return handles: the only place a vendor authorization is tied to a profile. Retired on use or expiry.
     CREATE TABLE IF NOT EXISTS handles (
-      handle TEXT PRIMARY KEY, lookup_id TEXT NOT NULL, vendor_id TEXT NOT NULL, assessment_id TEXT NOT NULL, exp INTEGER NOT NULL);
+      handle TEXT PRIMARY KEY, lookup_id TEXT NOT NULL, vendor_id TEXT NOT NULL, assessment_id TEXT NOT NULL, exp INTEGER NOT NULL,
+      package TEXT, kind TEXT NOT NULL DEFAULT 'assessment');
     -- Aggregate counts for paying vendors; nothing per student.
     CREATE TABLE IF NOT EXISTS authorization_counts (vendor_id TEXT NOT NULL, month TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (vendor_id, month));
   `);
+  // Stores made before scorers: add the handle's package and kind.
+  const cols = db.prepare('PRAGMA table_info(handles)').all().map((c) => c.name);
+  if (!cols.includes('package')) db.exec('ALTER TABLE handles ADD COLUMN package TEXT');
+  if (!cols.includes('kind')) db.exec("ALTER TABLE handles ADD COLUMN kind TEXT NOT NULL DEFAULT 'assessment'");
   return db;
 }

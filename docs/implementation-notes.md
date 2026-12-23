@@ -10,15 +10,16 @@ specification governs: where this code and [spec/spec.md](https://github.com/the
 | `@pacport/core` | Codes, HKDF derivation, code words, libsodium-compatible sealed boxes (noble), signed records, RFC 8785 canonical JSON, bundle manifest checks |
 | Test vectors v1 | Draft: normalization, derivation, canonical JSON, records, vendor results (valid, revoked, tampered), code words with a blocklist retry and a wildcard entry. All reproduced by `spec/crosscheck/check_vectors.py` with PyNaCl |
 | Word lists v1 | Draft: three disjoint lists of 1,024 words, reviewed once (one word per stem, no close look-alikes, no appearance, security, meat or race-readable words, basic colors added); a blocklist with `*` wildcards for size words with large animals and slang pairs |
-| `@pacport/connector` | LTI 1.3 launch and Deep Linking (readings and vendor assessments), codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, operator entries and vendor results checked against the registry, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Adapters for a Node container (SQLite, or Postgres with `DATABASE_URL`) and Cloudflare Workers (D1, Cron Trigger); CI runs the connector tests on SQLite, a D1-shaped database, PGlite and a real Postgres; the Workers adapter is tested with `wrangler dev`, not yet deployed |
-| `@pacport/client` | Publisher and vendor keys from the registry log (through the operator's mirror, checked against the steward key built into the release, last checkpoint kept on the device). First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks, vendor assessments in a sandboxed frame (option A), progress and scores rebuilt from the feed, release manifest |
-| `@pacport/registry` | Registry entries (vendor key, operator, publisher key, revocation) with subject and steward signatures; key validity by date; the registry as a C2SP `tlog-tiles` log with a signed-note checkpoint and witness cosignatures (checked against the RFC 6962 reference roots and the C2SP signed-note example), and as a signed list; `pacport-registry` CLI |
+| `@pacport/connector` | LTI 1.3 launch and Deep Linking (readings and vendor assessments), codes encrypted at rest (AES-GCM), code rotation, feed sync by prefix, operator entries and vendor and scorer results checked against the registry (a scorer's result counts only for a package registered with that scorer allowed; a vendor run by an operator counts only through a scorer), scored checks opened with the per-check keys of the chapters placed in the course, AGS grade posting, egress allowlist, client pinning, admin pages with an audit log, `pacport-csv`. Adapters for a Node container (SQLite, or Postgres with `DATABASE_URL`) and Cloudflare Workers (D1, Cron Trigger); CI runs the connector tests on SQLite, a D1-shaped database, PGlite and a real Postgres; the Workers adapter is tested with `wrangler dev`, not yet deployed |
+| `@pacport/client` | Publisher and vendor keys from the registry log (through the operator's mirror, checked against the steward key built into the release, last checkpoint kept on the device). First-visit flow, code words, display name on device only, shared-device mode with idle timeout, course switcher, "Not you?", hash-checked chapters in a sandboxed frame, comprehension checks and vendor assessments in a sandboxed frame (option A; checks from a scorer show their score at once), progress and scores rebuilt from the feed, release manifest |
+| `@pacport/registry` | Registry entries (vendor key, operator, publisher key, scorer, scoring package, revocation; a vendor key may name the operator that runs it) with subject and steward signatures; key validity by date; the registry as a C2SP `tlog-tiles` log with a signed-note checkpoint and witness cosignatures (checked against the RFC 6962 reference roots and the C2SP signed-note example), and as a signed list; `pacport-registry` CLI |
 | `@pacport/vendor-sdk` | Verifies operator authorizations against the registry (kid, aud, expiry, replay), seals and signs results, returns them to the issuing operator |
+| `@pacport/scorer` | Phase A of the scorer role. Scoring packages (`pac-scoring-package/1`: canonical manifest signed by the vendor, items, `data.bin`, `module.wasm`; the package ID is the manifest's SHA-256), checked on load. The shared runner (`pac-score/1`: no imports, a declared memory maximum, a fresh instance per scoring, a worker thread stopped at the time limit). A stock fixed-answer module written in AssemblyScript, built reproducibly (CI rebuilds it and compares). The scorer service: option A frame, item and answer endpoints, the score shown in the frame, the result sealed with the package ID and the answers, signed with the scorer key and returned to the operator; usage counts per package and month. `pacport-scorer pack` and `check` |
 | JSON Schemas v1 | Draft, in `spec/schemas/v1`: record plaintexts, feed records, authorization claims, result returns, registry entries and list, snapshot index, client release and bundle manifests |
-| `@pacport/conformance` | Draft suite v1: schema validation, 29 black-box checks of an operator API (`pacport-conformance operator <url>`) and 19 of an option A vendor, driven through a cooperating operator (`pacport-conformance vendor <operator-url>`: frame-ancestors, CORS for the opaque origin, forged, altered and replayed authorizations, no answer key in items, the returned result sealed, signed by a registered key and anonymous), and 16 of an operator's client release (`pacport-conformance client <operator-url>`: signed canonical manifest naming its source commit, served files matching it, CSP limiting scripts to the origin, connections to the operator API and frames to registered vendors, no referrer, nothing from other hosts). and 17 outside checks of a university connector (`pacport-conformance connector <url>`: public tool key only, anonymous Canvas configuration, unregistered platforms and forged or unsigned launches refused, staff and admin guards, security headers, no cross-origin reads). Run in CI against the dev operator, sample vendor, a fresh client build and a fresh connector, and passing against the test deployment |
+| `@pacport/conformance` | Draft suite v1: schema validation, 30 black-box checks of an operator API (`pacport-conformance operator <url>`, including that it takes no check answers) and 21 of an option A vendor, driven through a cooperating operator (`pacport-conformance vendor <operator-url>`: frame-ancestors, CORS for the opaque origin, no cookies, forged, altered and replayed authorizations, no answer key in items, the returned result sealed, signed by a registered key and anonymous), 25 of a scorer the same way (`pacport-conformance scorer <operator-url>`: also the package named in the authorization, the scorer and package in the registry, the score back to the frame, and the package ID and answers in the result), and 16 of an operator's client release (`pacport-conformance client <operator-url>`: signed canonical manifest naming its source commit, served files matching it, CSP limiting scripts to the origin, connections to the operator API and frames to registered vendors, no referrer, nothing from other hosts). and 17 outside checks of a university connector (`pacport-conformance connector <url>`: public tool key only, anonymous Canvas configuration, unregistered platforms and forged or unsigned launches refused, staff and admin guards, security headers, no cross-origin reads). Run in CI against the dev operator, sample vendor, scorer, a fresh client build and a fresh connector, and passing against the test deployment |
 | `dev-vendor` | A sample vendor: the option A frame page, item and answer endpoints, scoring in memory. For development only |
 | `@pacport/publisher` | `build`, `keygen` (dev only), `sign`, `verify`, `diff`; accessibility checks before signing |
-| `dev-operator` | Profiles, events, checks scored in memory, vendor authorizations and return handles, `POST /results`, prefix feed, signed snapshots, catalog, registry mirror, bundle mirror. For development only |
+| `dev-operator` | Profiles, events, authorizations and return handles for assessments and comprehension checks (naming the package when a scorer runs it; nothing the operator wrote is offered without one), no scoring, `POST /results`, prefix feed, signed snapshots, catalog, registry mirror, bundle mirror. For development only |
 
 Tested end to end against a real Canvas (LTI 1.3 Deep Linking from Modules, student launch, course mode in a
 headless browser, a vendor quiz in its sandboxed frame, feed sync, grades in the gradebook) with the scripts in [deploy/canvas-e2e](https://github.com/theGove/pac/tree/main/deploy/canvas-e2e).
@@ -33,11 +34,11 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 1. **Launch fragment.** Besides `c` (code) and `t` (seat token), the fragment carries `e` (edition) and `ch`
    (chapter): `/book/<book-id>#c=…&e=1.0&ch=3`. Edition and chapter are not secret, but keeping them in the fragment
    keeps them out of operator logs.
-2. **Who signs check results.** The specification has the operator seal check results to `enc_pub` but says nothing
-   about the signature every feed record carries. The operator signs the ciphertext with its authorization key, and
-   the record adds `signer_key_id`. The connector verifies it against the operator's registry entry.
-3. **Signed check submissions.** The client signs canonical JSON `{ check_id, lookup_id, answers }` with the profile
-   signing key; the submission is `POST /checks/{check_id}/submit { lookup_id, answers, signature }`.
+2. **Who signs check results.** Superseded on December 23, 2026 by scorers: checks are scoring packages, and the
+   scorer signs. Before that, the operator signed check results with its authorization key and the record carried
+   `signer_key_id`; connectors and the client still read such records.
+3. **Signed check submissions.** Superseded the same day: the operator has no check endpoint, and checks use the
+   assessment flow.
 4. **Signed profile deletion.** `DELETE /profiles/{lookup_id}` with `{ signature }` over canonical
    `{ action: "delete_profile", lookup_id }`.
 5. **Prefix paging.** `GET /feed/prefix/{p}?since=YYYY-MM-DD&cursor=…`; the next cursor is in a `pac-next` response
@@ -120,8 +121,31 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
     sync) when a record names a key it doesn't know, so a new key works at once. The test deployment's build
     does this when `VENDOR_URL` changes.
 
+## Scorers: phase A choices
+
+- **Module interface.** `score(input, input_len, data, data_len) -> i64` with the answer key passed as separate
+  bytes, so a module need not decode base64. The result is UTF-8 JSON at a pointer and length packed into the i64.
+- **Memory and time.** The runner reads the module's own declared memory maximum (it must have one, within
+  `limits.memory_mib`) instead of watching growth, and runs each scoring in a fresh worker thread, stopped 3
+  seconds after `limits.time_ms`; a scoring that took longer than the limit is rejected.
+- **Answers kept.** The scorer keeps only answers to the package's items, in the shapes their kinds allow, and
+  puts them in the sealed result (always, per the decision of December 23, 2026).
+- **Checks.** The dev operator's checks use vendor ID `pacport-dev-checks` (registered with `operator_id`), and its
+  catalog lists `check_id` and `check_vendor_id` per chapter only when a scorer is registered for the check. The
+  connector fetches the catalog once a sync to know which check IDs to try.
+- **Choosing a scorer.** The operator uses the newest valid package entry and the first scorer it allows that is
+  not university-hosted. The authorization names the package, never the scorer.
+- **Withdrawing a package.** A revocation whose `revoked_key_id` is the package ID.
+- **Billing.** The scorer counts usage per package and month (`GET /pac/v1/usage` with a bearer token). Item
+  statistics (over at least 20 results) are not built.
+- **Hosting.** The scorer runs as a Node container. A Workers scorer would deploy each package as its own Worker,
+  because Workers cannot compile WebAssembly sent at run time; not built.
+
 ## Not done yet
 
+- Scorers, phases B to D: university-hosted scorers (routing through the launch fragment, results straight to the
+  connector) and the re-run check; enclave scorers; outside services (host functions with recorded responses) and
+  the `long` item kind. Item statistics for vendors.
 - A deployed Workers connector, and Queues for large feeds (the Cron Trigger runs one sync at a time).
 - A final read of the word lists (22 less familiar words remain in `nouns1`), and freezing word lists v1 and the schemas.
 - Inside checks for connectors (egress, retention, code storage) need an operator's cooperation or an audit; the suite checks only what is reachable from outside.

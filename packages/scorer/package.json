@@ -1,0 +1,18 @@
+{
+  "name": "@pacport/scorer",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "PAC scorer: scoring packages, the shared WebAssembly runner, and a scorer service that runs vendors' and operators' packages",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/scorer.js",
+    "./app": "./src/app.js",
+    "./package": "./src/package.js",
+    "./runner": "./src/runner.js",
+    "./load": "./src/load.js",
+    "./stock": "./src/stock.js"
+  },
+  "bin": { "pacport-scorer": "./bin/pacport-scorer.js" },
+  "scripts": { "build:stock": "node scripts/build-stock.js", "check:stock": "node scripts/build-stock.js --check" },
+  "dependencies": { "@pacport/core": "0.1.0", "@pacport/registry": "0.1.0" }
+}

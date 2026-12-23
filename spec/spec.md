@@ -7,7 +7,7 @@ PAC (Protocol for Accountless Coursework) lets universities assign textbooks, re
 ## Status and scope
 
 - **Status.** Draft. Availabooks is the protocol steward.
-- **Scope.** This specification binds every PAC operator, university connector, assessment vendor and content publisher. An individual operator's prices, contracts and corporate governance are out of scope.
+- **Scope.** This specification binds every PAC operator, university connector, assessment vendor, scorer and content publisher. An individual operator's prices, contracts and corporate governance are out of scope.
 - **Operators.** PrivaCourse is the first certified operator. Its implementation and business terms are its own and outside this specification.
 - **Neutral labels.** Derivation labels use the `pac/` prefix and never name an operator, so codes, derived keys and test vectors work the same with every certified operator.
 - **Publication.** This specification, its word lists, test vectors and JSON schemas are published in this repository under CC BY 4.0, so anyone can implement or republish them.
@@ -23,7 +23,8 @@ A university issues each student a secret course code. The student reads, takes 
 - The university is the only party that can link a course code to a student.
 - Content publishers never learn that any reader is enrolled in any course.
 - Assessment vendors never learn who a student is, and cannot link one student's assessments to each other.
-- Results are tamper-evident: the university can verify that each score came from the named vendor, unchanged.
+- No party outside the university sees both which profile did the work and how well it was done, even when an operator writes its own assessments.
+- Results are tamper-evident: the university can verify that each score came from the named vendor or scorer, unchanged.
 - Universities integrate once, through the university connector. Vendors integrate once, through the shared vendor key registry. Both then work with any certified operator, and a university can switch operators without changing its connector, its content placements or its vendors.
 
 ### Non-goals
@@ -49,12 +50,13 @@ The university is the only party that ever holds identity and activity together.
 | --- | --- | --- | --- |
 | Student | Reads, takes checks and assessments | Their code, code words, progress, scores | Nothing withheld |
 | University (with university connector) | Buys seats; through its connector, issues codes, launches course mode, pulls and decrypts the feed, writes grades | Code-to-student mapping; decrypted analytics and results | Nothing withheld |
-| Operator | Runs course mode, sells seats, verifies tokens, issues vendor authorizations, relays vendor traffic, publishes the feed | Anonymous profiles (lookup ID and public keys); event timing; transient network addresses; which institutions bought seats | Student identity; which university a profile belongs to; stored event and result contents |
-| Assessment vendor | Delivers and scores assessments | Per-assessment public key, answers, scores; network address only if loaded directly | Student identity; lookup ID; links between one student's assessments |
+| Operator | Runs course mode, sells seats, verifies tokens, issues vendor authorizations, relays vendor traffic, publishes the feed; never scores | Anonymous profiles (lookup ID and public keys); event timing; transient network addresses; which institutions bought seats | Student identity; which university a profile belongs to; stored event and result contents; answers and scores, including for its own assessments and comprehension checks |
+| Assessment vendor | Delivers and scores its own assessments, or writes scoring packages for a scorer to run | Scoring its own: per-assessment public key, answers, scores; network address only if loaded directly. Using a scorer: usage counts, and item statistics over at least 20 results | Student identity; lookup ID; links between one student's assessments |
+| Scorer | Runs vendors' and operators' scoring packages, shows their items, seals and signs the results | Per-assessment public key, answers, scores; network address | Student identity; lookup ID; which university a profile belongs to; links between one student's assessments |
 | Content publisher | Publishes books and signed release bundles; licenses content to operators | Its own readers; which operators it licenses | That any reader is enrolled in any course; codes; results |
 | Steward | Maintains this specification, certifies operators and connectors, runs the shared registries | Certified operators, connectors and vendors | Codes, profiles and results |
 
-Availabooks is both the steward and the first content publisher. The roles are kept separate in this specification. Every flow outside the university carries only codes, public keys or ciphertext.
+Availabooks is both the steward and the first content publisher. The roles are kept separate in this specification. An operator may also be a vendor, writing assessments and comprehension checks for its own courses, but then a scorer that is not the operator scores them (P8). Every flow outside the university carries only codes, public keys or ciphertext.
 
 Identity stays inside the university, where the LMS hands launches to the connector over LTI 1.3. Every flow that leaves the university carries only a code in a URL fragment, public keys, ciphertext or signed bundles. The steward's registries hold the public keys every party checks.
 
@@ -67,10 +69,11 @@ The protocol guarantees that identity and course activity are never held togethe
 - **P1 Unlinkable identity.** Operators, vendors and content publishers receive no name, email, student ID, LMS user ID or course name.
 - **P2 Unreadable storage.** Events and results at rest at the operator are encrypted to keys derived from the course code.
 - **P3 Non-revealing retrieval.** University queries do not reveal which profiles belong to the university.
-- **P4 Cross-assessment unlinkability.** A vendor cannot tell that two assessments were taken by the same student.
+- **P4 Cross-assessment unlinkability.** A vendor or scorer cannot tell that two assessments were taken by the same student.
 - **P5 Payment unlinkability.** Seat tokens are blind-signed, so the operator cannot tell which purchase a profile came from.
-- **P6 Result integrity.** Every result is signed by its vendor and verified by the university.
+- **P6 Result integrity.** Every result is signed by its vendor or its scorer and verified by the university.
 - **P7 Organizational separation.** Content publishers and operators are separate organizations on separate infrastructure with no shared logs.
+- **P8 Scoring separation.** No organization scores work for profiles it operates. An operator never scores anything, and work an operator writes (its own assessments and its comprehension checks) is scored only by a scorer. A central scorer is a separate organization from every operator whose students it scores, on separate infrastructure with no shared logs, and is audited like an operator. Vendors that are not operators may score their own assessments.
 
 ### Threat model
 
@@ -80,7 +83,10 @@ The protocol guarantees that identity and course activity are never held togethe
 | Operator reads stored data | Data encrypted to public keys; the operator holds no private keys |
 | Operator links traffic to publisher reader accounts | Separate organization, domain and infrastructure; no shared logs or analytics |
 | Vendor links assessments to one student | Fresh per-assessment keys; no lookup ID sent to the vendor |
-| Operator forges or alters scores | Vendor signatures verified by the university against the public key registry |
+| Operator forges or alters scores | Vendor or scorer signatures verified by the university against the public key registry |
+| Operator writes its own assessments and links scores to profiles | Scored only by a separate scorer (P8); the operator never sees answers or scores; connectors reject results for an operator's own vendor IDs that a scorer did not sign |
+| Scorer links one student's assessments | Fresh per-assessment keys; no lookup ID sent to the scorer; no network addresses in its logs |
+| Scorer alters a score | Scorer signature; the sealed result carries the answers, so the package can be run again on them (Re-run check, planned) |
 | Leaked or shared code | The university rotates the code and ignores events under the old lookup ID |
 | Shared computer | Session-only storage option; "Not you?" removal |
 | Malicious client update exfiltrates the code | Open-source client, reproducible builds, published hashes, client pinning by the connector, strict CSP, audits |
@@ -89,7 +95,9 @@ The protocol guarantees that identity and course activity are never held togethe
 
 ### Residual trust
 
-- The operator sees events and comprehension answers in plaintext at the moment they happen, but does not retain them.
+- The operator sees event timing at the moment events happen, and stores only their ciphertext.
+- A scorer sees answers and scores in plaintext at the moment of scoring, and the student's network address, but does not retain them. A scorer used for many assessments sees many students' addresses, so its logs follow the operator logging rules.
+- A scorer holds vendors' scoring packages, including answer keys. Scorer terms and audits protect them.
 - The operator sees network addresses transiently for rate limiting.
 - The university must trust that the deployed client matches the published source. Client integrity measures and client pinning make this checkable.
 
@@ -253,7 +261,7 @@ POST /profiles
 
 - **Canonical JSON.** The plaintext of every event and result is canonical JSON (RFC 8785), encoded as UTF-8, before it is sealed.
 - **Types.** Every plaintext has `v` (schema version, an integer) and `type`. Protocol v1 defines `section_complete`, `chapter_complete`, `check_result` and `assessment_result`. The specification repository publishes a JSON Schema for each, and receivers reject unknown types.
-- **Fields.** `section_complete`: `book`, `chapter`, `section` (a string such as `"3.2"`), `date`. `chapter_complete`: `book`, `chapter`, `date`. `check_result`: `check_id`, `book`, `chapter`, `score`, `max_score`, `item_results`, `date`. `assessment_result`: `vendor_id`, `assessment_id`, `score`, `max_score`, `item_results`, `date`.
+- **Fields.** `section_complete`: `book`, `chapter`, `section` (a string such as `"3.2"`), `date`. `chapter_complete`: `book`, `chapter`, `date`. `check_result`: `vendor_id`, `check_id`, `package`, `book`, `chapter`, `score`, `max_score`, `item_results`, `answers`, `date`. `assessment_result`: `vendor_id`, `assessment_id`, `score`, `max_score`, `item_results`, `date`, plus `package` and `answers` when a scorer made it. `answers` is the list the student submitted (`[{ id, value }]`), so a result can be checked by running its package again.
 - **Dates.** Day-level ISO 8601 strings (`YYYY-MM-DD`), never times.
 - **Transport encoding.** In JSON messages, keys, ciphertexts and signatures are base64url without padding, and lookup IDs are lowercase hex.
 - **Example.** `{"book":"intro-bio","chapter":3,"date":"2026-11-21","type":"chapter_complete","v":1}`, with keys sorted as RFC 8785 requires.
@@ -271,22 +279,23 @@ POST /profiles
 
 ## Comprehension checks
 
-Comprehension checks are scored on the operator's server in memory, and only the encrypted result is kept.
+Comprehension checks are scoring packages, written by the operator (or by anyone it chooses) and run by a scorer, so the operator never sees a check's answers or score.
 
-1. The client sends `POST /checks/{check_id}/submit { lookup_id, answers, signature }`, the signature made with the signing key over canonical `{ check_id, lookup_id, answers }`.
-2. The operator verifies the signature against the profile's `sign_pub` and scores the answers in memory against an answer key that is never shipped to the browser.
-3. It encrypts the `check_result` to the profile's `enc_pub`, signs the ciphertext with its registered authorization key, stores it with `signer_key_id` (that key's ID), and discards the plaintext answers and score. The connector verifies the signature against the operator's registry entry.
-4. It returns the score to the client for immediate feedback.
+1. The operator registers a vendor ID for its checks (a `vendor_key` entry with its `operator_id`, so connectors know the vendor is the operator) and registers each check as a scoring package (Scoring packages) with `kind: "check"` and the check's `book`, `edition` and `chapter`.
+2. The catalog lists the check for its chapter as `check_id` and `check_vendor_id`.
+3. The student takes the check through the assessment flow, with the check ID as the assessment ID: the client derives the per-check key pair with info `pac/assess/v1/<check-vendor-id>/<check-id>`, the operator issues an authorization naming the package, and the scorer's frame shows the items in the chapter page.
+4. The scorer seals a `check_result` to the per-check public key, signs it, shows the score to the student at once, and returns it to the operator, which stores it as a `check` record.
+5. The connector, which knows the check IDs of the chapters placed in each course from the operator's catalog, tries each one's per-check key; only the right one opens the record.
 
 Requirements:
 
 - Item types limited to multiple choice, numeric and short fixed responses, so answers do not invite identifying text.
-- No plaintext answers or scores in databases, logs, caches or analytics. Audits confirm this.
+- No plaintext answers or scores in databases, logs, caches or analytics, at the scorer or anywhere else. Audits confirm this.
 - Item-level results are included in the encrypted record so the university can handle inspection requests and grade appeals.
 
 ## Assessment vendor integration
 
-Vendors integrate once through the shared registries, receive no identity or lookup ID, and return signed results that the operator stores but cannot read.
+Vendors integrate once through the shared registries, receive no identity or lookup ID, and return signed results that the operator stores but cannot read. A vendor either scores its own assessments or gives a scoring package to a scorer, which then plays the vendor's part in the flow below (Scorers).
 
 ### Assessment flow
 
@@ -302,9 +311,9 @@ Vendors integrate once through the shared registries, receive no identity or loo
 
 - **Requesting.** The client sends `POST /authorizations { lookup_id, vendor_id, assessment_id, assess_pub, signature }`, the signature made with the profile signing key over canonical `{ action: "authorize", lookup_id, vendor_id, assessment_id, assess_pub }`. The reply is `{ authorization, frame_url, exp }`.
 - **Format.** The authorization is a compact JWS signed with EdDSA (Ed25519) by the operator's registered authorization key, with header `{ alg: "EdDSA", kid, typ: "pac-authz+jwt" }`, `kid` naming that key.
-- **Claims.** `iss` (operator ID), `aud` (vendor ID), `assessment_id`, `assess_pub` (the per-assessment X25519 public key, base64url), `handle`, `jti`, `iat` and `exp`. The lifetime is at most 4 hours. It carries no lookup ID, seat token, course or university data.
+- **Claims.** `iss` (operator ID), `aud` (vendor ID), `assessment_id`, `assess_pub` (the per-assessment X25519 public key, base64url), `handle`, `jti`, `iat` and `exp`, and `package` (the package ID, lowercase hex) when a scorer scores the assessment. The lifetime is at most 4 hours. It carries no lookup ID, seat token, course or university data, and it names the package, not the scorer.
 - **Return handle.** 16 random bytes, base64url, single use, expiring with the authorization.
-- **Returning a result.** The vendor sends `POST /results` to the operator's API with `{ handle, assessment_id, ciphertext, signature, vendor_key_id }`. The signature is Ed25519 over the ciphertext bytes, made with the vendor's registered result-signing key.
+- **Returning a result.** The vendor sends `POST /results` to the operator's API with `{ handle, assessment_id, ciphertext, signature, vendor_key_id }`. The signature is Ed25519 over the ciphertext bytes, made with the vendor's registered result-signing key. A scorer sends `scorer_key_id` instead of `vendor_key_id`, and the operator accepts it only if that scorer is registered and the package in the handle's authorization is registered for the assessment with that scorer allowed.
 - **Vendor checks.** Vendors reject an authorization whose `kid` is not a current operator key in the registry, whose `aud` is not the vendor, or that has expired or been used before.
 - **When an authorization is used.** Fetching items does not use it up; submitting answers does. If the vendor cannot return the result to the operator, it releases the authorization so the student can try again.
 - **Attempts.** In protocol v1 a student may ask for a new authorization for the same assessment at any time, so attempts are unlimited and connectors grade the best result (University connector, Grades). Attempt limits are planned for a later version: a limit set at placement, signed by the connector, and enforced by the operator per lookup ID.
@@ -351,7 +360,10 @@ Vendors integrate once through the shared registries, receive no identity or loo
   - `vendor_key`: `vendor_id`, `name`, `origin` (option A frames load `<origin>/pac/v1/frame`), and optionally `item_api_url` and `ohttp_config_url`.
   - `operator`: `operator_id`, `name`, `course_mode_origin`, `feed_endpoint`, `client_manifest_url`, optionally `catalog_url`, and in phase 2 `token_issuer_key`.
   - `publisher_key`: `publisher_id` and `name`.
-  - `revocation`: `revoked_key_id`, `revoked_from` and `reason`. A revocation is the steward's statement: its `public_key` and `key_id` are the steward's, both signatures are made with the steward's key, and verifiers check only `steward_sig`.
+  - `scorer`: `scorer_id`, `name`, `origin` (scorer frames load `<origin>/pac/v1/frame`) and `kind` (`central`, `enclave` or `university`); `public_key` is its result-signing key. An enclave scorer adds `measurement`, the hash of its attested build.
+  - `scoring_package`: `vendor_id`, `assessment_id`, `package` (the package ID), `scorers` (the scorer IDs allowed to run it) and `services` (outside services it uses; empty in protocol v1). Its `public_key` and `key_id` are the vendor's registered key, which makes `subject_sig`; its `id` is `scoring_package:<vendor-id>:<first 16 characters of the package ID>`. It is valid while that vendor key is valid.
+  - `vendor_key` entries may add `operator_id`, naming the operator that runs the vendor. Results for such a vendor count only if a scorer signed them (P8).
+  - `revocation`: `revoked_key_id`, `revoked_from` and `reason`. To withdraw one scoring package, `revoked_key_id` is its package ID. A revocation is the steward's statement: its `public_key` and `key_id` are the steward's, both signatures are made with the steward's key, and verifiers check only `steward_sig`.
 - **Signatures.** `subject_sig` is made with the key being registered, proving its holder controls it. `steward_sig` is made with the steward's registry key. Both are Ed25519 over the canonical bytes of `entry`.
 - **Verification.** Verifiers keep the last checkpoint they accepted and accept a newer one only if it extends it: either by a consistency proof, or, since the registry is small, by downloading every entry bundle and recomputing the root. A key is valid for a record when the record's date falls on or after the key's `valid_from` and before any `revoked_from`.
 - **Mirrors and the list form.** The operator mirrors the log at `GET /registry/log/…`. The steward may also sign the same entries as one list, `{ list: { format: "pac-registry-list/1", issued, entries }, key_id, signature }`, served at `GET /registry/vendors`; verifiers refuse a list whose `issued` date is older than the last they accepted.
@@ -369,6 +381,60 @@ Each operator flows these obligations down to its vendors by contract:
 ### Vendor payment
 
 Operators pay vendors from aggregate counts of authorizations issued per period. An operator keeps only monthly counts per vendor, nothing per authorization once it has expired. Vendors never see or verify university seat tokens.
+
+## Scorers
+
+A scorer runs scoring packages for vendors and operators, so the party that wrote an assessment need not be the party that scores it. It is required where the operator wrote the work (P8), and any vendor may use one instead of running its own scoring servers.
+
+### Scoring packages
+
+A scoring package is what a vendor (or an operator, for its comprehension checks) gives a scorer. It holds five files:
+
+- `manifest.json`: canonical JSON `{ format: "pac-scoring-package/1", vendor_id, assessment_id, version, title, kind, abi, items_sha256, data_sha256, module_sha256, services, limits }`. `kind` is `assessment` or `check`; a check adds `book`, `edition` and `chapter`. `abi` is `pac-score/1`. `services` is empty in protocol v1. `limits` is `{ memory_mib, time_ms }`, at most 64 and 2000.
+- `manifest.sig`: `{ key_id, signature }`, Ed25519 over the canonical bytes of the manifest, made with a key registered for `vendor_id` and valid on the day it is checked.
+- `items.json`: `{ items }`, the items as the item API returns them (same kinds and content rules).
+- `data.bin`: the answer key and any other scoring data, in a form the module reads. It is the vendor's secret.
+- `module.wasm`: the scoring module, WebAssembly.
+
+The **package ID** is the lowercase hex SHA-256 of the manifest's canonical bytes. Because the manifest holds the hashes of the other files, it names the whole package, in the authorization, in the sealed result and in the registry.
+
+**Module interface (`pac-score/1`).** The module has no imports in protocol v1, so it cannot reach the network, a clock or any other state. It exports `memory`, `alloc(len: i32) -> i32` and `score(input: i32, input_len: i32, data: i32, data_len: i32) -> i64`. The runner instantiates a fresh module for each scoring, writes the canonical JSON `{ answers, items }` and the bytes of `data.bin` into memory obtained from `alloc`, and calls `score`. The result is a pointer in the high 32 bits and a length in the low 32 bits, naming UTF-8 JSON `{ score, max_score, item_results: [{ id, correct }] }`. The runner rejects a result unless `0 <= score <= max_score` and every `item_results` ID is an item ID, and stops a module that goes over its limits. Given the same answers, a package always gives the same result.
+
+**Checks before use.** A scorer accepts a package only if the signature verifies, every file matches its hash, the module has no imports and has the exports above, the items follow the item rules, and the registry has a `scoring_package` entry for that package ID that lists the scorer.
+
+**What the scorer receives.** The compiled module, not its source, and the scoring data, which for most assessments is the real secret: hashed answers would not protect it, because answers with few choices are easy to guess from their hashes. Scorer terms forbid extracting, copying or reusing packages and keep them only while licensed; audits check this. An enclave scorer also keeps them from its own operator.
+
+### Scoring flow
+
+The flow is the assessment flow, with the scorer in the vendor's place:
+
+1. The operator learns from the registry that a scorer scores the assessment (a `scoring_package` entry for its vendor and assessment ID) and puts the package ID in the authorization. The `frame_url` it returns is the frame of a central scorer that the entry allows.
+2. The client frames `<scorer origin>/pac/v1/frame` with the option A rules (sandbox, `pac-frame-ready`, the authorization passed by `postMessage`).
+3. The scorer accepts the authorization as a vendor does (a current operator key, not expired, not used before), and also requires that `aud` and `assessment_id` match a package it holds whose ID is the `package` claim.
+4. It shows the package's items, takes the answers on `POST /pac/v1/answers`, and runs the module.
+5. It seals the `assessment_result` (or `check_result`) with `package` and `answers` to `assess_pub`, signs the ciphertext with its registered key, and returns it to the operator with `scorer_key_id`. If returning fails, it releases the authorization so the student can try again.
+6. It shows the score to the student in the frame at once. The score goes to the frame only, never through the operator.
+
+### Scorer kinds
+
+- **Central.** One scorer serves the students of many universities, for the vendors that choose it. It must be a separate organization from every operator whose students it scores (P8).
+- **Enclave.** A central scorer running inside a hardware-protected enclave, so that the company running the machine cannot read packages, answers or scores. The steward registers the enclave's key with the measurement of the published, reproducible build it attests to.
+- **University-hosted.** A university runs a scorer for its own students, so no party outside it sees answers or scores. Planned: see below.
+
+### Scorer obligations
+
+- The vendor obligations (Assessment vendor integration) apply to scorers.
+- No plaintext answers or scores in databases, logs, caches or analytics; they exist only while a result is being scored and sealed.
+- Network addresses follow the operator logging rules.
+- Packages are used only to score the assessments they were registered for, kept only while licensed, and never extracted, copied or shared.
+- **Usage and statistics.** A scorer reports to each vendor only usage counts per package and month, and, if the vendor asks, item statistics aggregated over at least 20 results for that package. Nothing per student or per result.
+- **Certification.** The steward certifies scorers, with an independent audit every year against these obligations and P8.
+
+### Planned for later versions
+
+- **University-hosted scorers.** The connector names its university's scorer in the launch fragment, so the operator never learns it; the scorer returns results straight to its connector, not to the operator's feed. Needs the vendor's licence for the university to hold its packages.
+- **Re-run check.** Because results carry the answers, a connector (or an auditor) that holds a package can run it again with the shared runner and compare scores, so a scorer cannot change a score unseen. Re-runs need the vendor's licence.
+- **Outside services.** Host functions (starting with AI model calls) that a scorer offers to packages that declare them, calling only steward-approved providers that keep no data, never an address a vendor or operator controls, with every request and response recorded in the sealed result. A `long` item kind for written answers, allowed only with such services and only where the university permits it.
 
 ## Results feed and retrieval
 
@@ -388,7 +454,7 @@ Each operator publishes all profile data as ciphertext through an open API, and 
 
 ### Feed formats
 
-- **Record.** One JSON object per record with `lookup_id`, `seq` (a per-profile sequence number), `kind` (`profile`, `event`, `check` or `assessment`), `date` (the day received), `ciphertext` and `signature`. Assessment records add `vendor_id` and `vendor_key_id`, and check records add `signer_key_id`. A `profile` record carries `sign_pub` and `enc_pub` instead of a ciphertext.
+- **Record.** One JSON object per record with `lookup_id`, `seq` (a per-profile sequence number), `kind` (`profile`, `event`, `check` or `assessment`), `date` (the day received), `ciphertext` and `signature`. Assessment and check records add `vendor_id` and the key that signed them: `vendor_key_id` for a vendor, `scorer_key_id` for a scorer. A `profile` record carries `sign_pub` and `enc_pub` instead of a ciphertext.
 - **Snapshot.** `GET /feed/snapshots/{date}` returns `{ index, key_id, signature }`, where `index` is canonical JSON `{ format: "pac-snapshot/1", operator_id, date, parts: [{ url, records, sha256 }] }` and the signature is made with the operator's authorization key. Each part is gzip-compressed JSON Lines, sorted by lookup ID, with at most 100,000 records.
 - **Prefix query.** In protocol v1 the prefix is exactly 3 lowercase hex characters (4,096 buckets). Other lengths are rejected. The request is `GET /feed/prefix/{p}?since=YYYY-MM-DD&cursor=…`. Responses are JSON Lines with `Content-Encoding: gzip`; when more records remain, the opaque cursor for the next page is in the `pac-next` response header.
 - **Retention.** Each snapshot stays available until every profile it contains has expired.
@@ -397,7 +463,7 @@ Each operator publishes all profile data as ciphertext through an open API, and 
 
 1. On a schedule (e.g. nightly), the connector downloads the snapshot or the prefixes covering its lookup IDs.
 2. It keeps only records whose lookup IDs it issued and discards the rest.
-3. It derives private keys from each code, decrypts events and results, and verifies vendor signatures. An assessment record names the vendor but not the assessment, so the connector tries the per-assessment key of each of that vendor's assessments placed in the student's course; only the right one opens it.
+3. It derives private keys from each code, decrypts events and results, and verifies vendor and scorer signatures. An assessment record names the vendor but not the assessment, so the connector tries the per-assessment key of each of that vendor's assessments placed in the student's course; only the right one opens it. Check records are opened the same way with the per-check keys of the chapters placed in the course. A result signed by a scorer counts only if the scorer's key was valid on the record's date and the result's `package` is registered for that assessment with that scorer allowed; a result signed by a vendor whose registry entry has `operator_id` does not count.
 4. It attaches the data to the student. From this point it is an education record held by the university.
 5. It ignores events under any lookup ID whose code it has rotated, from the rotation date.
 6. A record that fails verification is logged and fetched again on the next run: the connector does not move its `since` date past it.
@@ -446,7 +512,7 @@ The university connector is open-source software that the university deploys and
 | LMS → connector (LTI 1.3) | Both operated by the university | Yes, but it stays within the university |
 | Connector → operator's course-mode origin | Browser redirect with the code in the URL fragment | None. The code is random, and the fragment is never sent to a server |
 | Connector ← results feed | Bulk download of public ciphertext | None. The connector sends nothing out except requests for public data |
-| Student ↔ vendor | The operator's transport options | None. Only the anonymous authorization and the student's answers |
+| Student ↔ vendor or scorer | The operator's transport options | None. Only the anonymous authorization and the student's answers |
 
 Because the connector runs under the university's control, it acts for the institution. FERPA sees the code-to-student mapping as held by the school. The university reviews the connector's code instead of negotiating a data agreement with a vendor.
 
@@ -687,6 +753,7 @@ Every certified operator keeps network data out of durable logs and makes its cl
 ### Data handling
 
 - No plaintext event or score storage; verified by audit.
+- No scoring. Assessments and comprehension checks the operator writes are scored by a scorer (P8), and the operator offers no endpoint that receives answers.
 - Encrypted backups follow the same expiry schedule as live data.
 - A published list of subprocessors (hosting, CDN, relay).
 - No monetization of course-mode data in any form.
@@ -724,6 +791,7 @@ The steward keeps PAC open and independent of any one operator. Availabooks is t
 - Own and operate a certification mark for conforming operators, currently "Availabooks Certified Course Platform".
 - Publish the certification requirements: conformance to this specification, the operator requirements above, separate infrastructure from any publisher, and an annual independent privacy audit.
 - Certify university connector implementations (self-hosted releases, LMS-bundled modules and consortium-run services) against the connector conformance profile.
+- Certify scorers against the scorer obligations and P8, with an independent audit every year, and register their keys and the scoring packages vendors submit.
 - Grant, review and withdraw certification; any qualifying operator may apply. Withdrawals are recorded as revocations in the registry log.
 - Set certification fees to cover audit and administration costs.
 

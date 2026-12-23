@@ -15,7 +15,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { loadWordLists } from '@pacport/core/wordlists';
 import { createConnector } from '../../connector/src/app.js';
 import { importCodeKey } from '../../connector/src/codes.js';
-import { checkClient, checkConnector, checkOperator, checkVendor, validate } from '../src/index.js';
+import { checkClient, checkConnector, checkOperator, checkScorer, checkVendor, validate } from '../src/index.js';
+import { createScorer } from '@pacport/scorer';
+import { createScorerApp } from '@pacport/scorer/app';
+import { makePackage, openPackage } from '@pacport/scorer/package';
+import { splitAnswerKey, STOCK_MODULE } from '@pacport/scorer/stock';
 
 const vec = (n) => JSON.parse(readFileSync(new URL(`../../../spec/vectors/v1/${n}`, import.meta.url), 'utf8'));
 
@@ -92,6 +96,43 @@ describe('vendor conformance (sample vendor through the dev operator)', () => {
     };
     const bad = await checkVendor(OPS, { fetch: route, stewardKey: steward.pub, waitMs: 0 });
     expect(bad.filter((r) => !r.ok).map((r) => r.id)).toEqual(['vendor.frame_ancestors']);
+  });
+});
+
+describe('scorer conformance (the PacPort scorer through the dev operator)', () => {
+  it('passes every check, on an operator\'s own comprehension check', async () => {
+    const OPS = 'https://operator.test', SCORER = 'https://scorer.test';
+    const steward = core.newSigningKey(), opKey = core.newSigningKey(), checksKey = core.newSigningKey(), scorerKey = core.newSigningKey();
+    const src = JSON.parse(readFileSync(new URL('../../../examples/scoring/pond-life-1.0-ch1.json', import.meta.url), 'utf8'));
+    const { items, key } = splitAnswerKey(src.items);
+    const built = await makePackage({ manifest: src.manifest, items, data: core.utf8(core.canonicalJson(key)), module: new Uint8Array(STOCK_MODULE()), secret: checksKey.secret });
+    expect(validate('scoring-manifest', JSON.parse(new TextDecoder().decode(built.files['manifest.json'])))).toEqual([]);
+    const entries = [
+      await makeEntry('operator', opKey.secret, { operator_id: 'dev-operator', name: 'Dev', course_mode_origin: 'https://client.test', feed_endpoint: OPS }, '2026-01-01'),
+      await makeEntry('vendor_key', checksKey.secret, { vendor_id: 'pacport-dev-checks', name: 'Checks', origin: 'https://checks.test', operator_id: 'dev-operator' }, '2026-01-01'),
+      await makeEntry('scorer', scorerKey.secret, { scorer_id: 's', name: 'Scorer', origin: SCORER, kind: 'central' }, '2026-01-01'),
+      await makeEntry('scoring_package', checksKey.secret, { vendor_id: 'pacport-dev-checks', assessment_id: 'pond-life-1.0-ch1', package: built.id, scorers: ['s'], services: [] }, '2026-01-01'),
+    ].map((e) => countersign(e, steward.secret));
+    const doc = await signList(entries, steward.secret, '2026-12-23');
+    expect(validate('registry-list', doc)).toEqual([]);
+    const view = await openRegistry(doc, steward.pub);
+    const bundles = mkdtempSync(join(tmpdir(), 'pac-sc-'));
+    await buildBundle(new URL('../../../examples/books/pond-life', import.meta.url).pathname.replace(/^\/([A-Z]:)/, '$1'), join(bundles, 'pond-life', '1.0'), { publisherId: 'p', bookId: 'pond-life', edition: '1.0', published: '2026-12-22' });
+    const apps = {};
+    const route = (u, init) => apps[new URL(u).origin](new Request(u, init));
+    apps[OPS] = await createOperator({ db: openStore(':memory:'), operatorId: 'dev-operator', publicUrl: OPS, courseModeOrigin: 'https://client.test',
+      authSecret: opKey.secret, bundlesDir: bundles, checks: JSON.parse(readFileSync(new URL('../../dev-operator/data/checks.json', import.meta.url), 'utf8')),
+      registry: async () => view, registryDoc: () => doc });
+    const pkg = await openPackage(built.files, () => checksKey.pub);
+    const scorer = await createScorer({ scorerId: 's', secret: scorerKey.secret, registry: async () => view, packages: new Map([[pkg.id, pkg]]), fetch: route });
+    const st = (f) => ({ body: readFileSync(new URL(`../../scorer/static/${f}`, import.meta.url), 'utf8'), type: 'text/plain' });
+    apps[SCORER] = createScorerApp({ scorer, staticFiles: { 'frame.html': st('frame.html'), 'frame.js': st('frame.js'), 'frame.css': st('frame.css') } });
+    const results = await checkScorer(OPS, { fetch: route, stewardKey: steward.pub, waitMs: 0 });
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(results.map((r) => r.id)).toContain('scorer.result_package');
+    const op = await checkOperator(OPS, { fetch: route });
+    expect(op.filter((r) => !r.ok)).toEqual([]);
+    expect(op.map((r) => r.id)).toContain('operator.no_scoring');
   });
 });
 

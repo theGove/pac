@@ -1,4 +1,4 @@
-# One image for the connector, the dev operator and the sample vendor. Build from the repository root:
+# One image for the connector, the dev operator, the sample vendor and the scorer. Build from the repository root:
 #   docker build -f deploy/container/Dockerfile -t pacport .
 FROM node:24-slim
 ENV NODE_ENV=production
@@ -12,6 +12,7 @@ COPY packages/dev-operator/package.json packages/dev-operator/
 COPY packages/registry/package.json packages/registry/
 COPY packages/vendor-sdk/package.json packages/vendor-sdk/
 COPY packages/dev-vendor/package.json packages/dev-vendor/
+COPY packages/scorer/package.json packages/scorer/
 RUN npm ci --include=dev --ignore-scripts
 COPY spec spec
 COPY packages packages

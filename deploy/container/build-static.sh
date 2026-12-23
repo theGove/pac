@@ -1,7 +1,9 @@
 #!/bin/sh
-# Builds the sample book bundle (signed with a publisher key kept in /out/keys), a steward-signed
-# registry list (operator, sample vendor and publisher), and the course-mode client (its release
-# manifest signed with the dev operator's key). Run via: docker compose run --rm build
+# Builds the sample book bundle (signed with a publisher key kept in /out/keys), the dev operator's
+# comprehension checks as scoring packages (signed with its checks vendor key, in /out/scoring), a
+# steward-signed registry list (operator, sample vendor, publisher, and with SCORER_URL the scorer, the
+# checks vendor and its packages), and the course-mode client (its release manifest signed with the dev
+# operator's key). Run via: docker compose run --rm build
 # Test keys only: a real steward key never sits next to the services it certifies.
 set -eu
 cd /app
@@ -46,7 +48,30 @@ node $R entry vendor_key --key-file /out/keys/vendor.json --valid-from $VENDOR_F
   --field vendor_id=pacport-sample-vendor --field "name=PacPort sample vendor" --field "origin=$VENDOR_URL" > /tmp/vendor.json
 node $R entry publisher_key --key-file /out/keys/publisher.json --valid-from 2026-12-01 \
   --field publisher_id=pacport-sample --field "name=PacPort sample publisher" > /tmp/pub.json
-for e in op vendor pub; do node $R countersign /tmp/$e.json --steward-key /out/keys/steward.json --list $L >/dev/null; done
+ENTRIES="op vendor pub"
+if [ -n "${SCORER_URL:-}" ]; then
+  # P8: the operator writes its checks under its own vendor ID (marked with operator_id), and only a
+  # separate scorer runs them. Package IDs are hashes of their manifests, so a rebuild from the same
+  # sources gives the same IDs and adds nothing to the log.
+  [ -f /out/keys/scorer.json ] || node $R keygen /out/keys/scorer.json >/dev/null
+  [ -f /out/keys/checks.json ] || node $R keygen /out/keys/checks.json >/dev/null
+  node $R entry scorer --key-file /out/keys/scorer.json --valid-from 2026-12-23 \
+    --field scorer_id=pacport-test-scorer --field "name=PacPort test scorer" --field "origin=$SCORER_URL" --field kind=central > /tmp/scorer.json
+  node $R entry vendor_key --key-file /out/keys/checks.json --valid-from 2026-12-23 \
+    --field vendor_id=pacport-dev-checks --field "name=PacPort development operator (checks)" --field "origin=$OPERATOR_URL" --field operator_id=dev-operator > /tmp/checks.json
+  ENTRIES="$ENTRIES scorer checks"
+  rm -rf /out/scoring && mkdir -p /out/scoring
+  S=packages/scorer/bin/pacport-scorer.js
+  for src in examples/scoring/*.json; do
+    name=$(basename "$src" .json)
+    id=$(node $S pack "$src" --key-file /out/keys/checks.json --out /out/scoring/$name | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).package")
+    node $R entry scoring_package --key-file /out/keys/checks.json --valid-from 2026-12-23 \
+      --field vendor_id=pacport-dev-checks --field "assessment_id=$name" --field "package=$id" \
+      --json-field 'scorers=["pacport-test-scorer"]' --json-field 'services=[]' > /tmp/pkg-$name.json
+    ENTRIES="$ENTRIES pkg-$name"
+  done
+fi
+for e in $ENTRIES; do node $R countersign /tmp/$e.json --steward-key /out/keys/steward.json --list $L >/dev/null; done
 node $R verify $L --steward-public "$STEWARD_KEY"
 mv $L /out/registry/registry.json
 # The same entries as a tlog-tiles log; this refuses to write a log that does not extend the old one.
@@ -62,8 +87,10 @@ WITNESSES="$WITNESS_NAME=$(node -p "JSON.parse(require('fs').readFileSync('/out/
 echo "$WITNESSES" > /out/registry/witnesses.txt
 node $R verify-log /out/registry/log --steward-public="$STEWARD_KEY" --origin "$REGISTRY_ORIGIN" --witness="$WITNESSES"
 chmod a+r /out/keys/vendor.json
+[ -f /out/keys/scorer.json ] && chmod a+r /out/keys/scorer.json
 # No publisher keys are built in: the client takes them from the registry log, through the operator's mirror.
 STEWARD_KEY="$STEWARD_KEY" REGISTRY_ORIGIN="$REGISTRY_ORIGIN" WITNESSES="$WITNESSES" \
 OPERATOR_KEY_FILE=/operator-data/operator-key.json OUT_DIR=/out/client SOURCE_DATE_EPOCH=0 \
   node packages/client/scripts/build.js
 chmod -R a+rX /out/client /out/bundles /out/registry
+[ -d /out/scoring ] && chmod -R a+rX /out/scoring || true

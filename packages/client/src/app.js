@@ -128,24 +128,51 @@ async function syncProgress(course) {
   const completed = new Set(course.completed);
   const checks = { ...course.checks };
   const assessments = structuredClone(course.assessments ?? {});
-  const registry = records.some((r) => r.kind === 'assessment') ? await vendorRegistry() : null;
+  const registry = records.some((r) => r.kind === 'assessment' || r.scorer_key_id) ? await vendorRegistry() : null;
+  /** The key that signed a vendor or scorer result, if the registry lists it for that record. */
+  const signerKey = (r) => {
+    const v = registry?.validAt(r.scorer_key_id ?? r.vendor_key_id ?? '', r.date);
+    if (!v?.ok) return null;
+    if (r.scorer_key_id ? v.entry.type !== 'scorer' : v.entry.type !== 'vendor_key' || v.entry.vendor_id !== r.vendor_id) return null;
+    return fromB64u(v.entry.public_key);
+  };
+  // Checks run by a scorer are sealed to per-check keys: try those of this book's chapters.
+  let bookChecks = [];
+  if (course.book && records.some((r) => r.kind === 'check' && r.scorer_key_id)) {
+    try {
+      const entry = (await api.catalog()).books.find((b) => b.book_id === course.book && b.edition === course.edition);
+      bookChecks = (entry?.chapters ?? []).filter((c) => c.check_id && c.check_vendor_id);
+    } catch { /* offline: show what this device knows */ }
+  }
   for (const r of records) {
     try {
       if (r.kind === 'event') {
         const p = openRecord(r, keys.encSecret, keys.signPub);
         if (p.type === 'chapter_complete' && p.book === course.book) completed.add(p.chapter);
+      } else if (r.kind === 'check' && r.scorer_key_id) {
+        const pub = signerKey(r);
+        if (!pub) continue;
+        for (const c of bookChecks.filter((x) => x.check_vendor_id === r.vendor_id)) {
+          const ck = await deriveAssessmentKeys(course.code, r.vendor_id, c.check_id);
+          let p;
+          try { p = openRecord(r, ck.secret, pub); } catch { continue; } finally { ck.secret.fill(0); }
+          if (p.type !== 'check_result' || p.check_id !== c.check_id) continue;
+          const prev = checks[p.check_id];
+          if (!prev || p.score >= prev.score) checks[p.check_id] = { score: p.score, max_score: p.max_score };
+        }
       } else if (r.kind === 'check' && verifyRecord(r, operatorKey)) {
+        // A check the operator scored itself, from before scorers.
         const p = checkPlaintext(JSON.parse(fromUtf8(openSealed(fromB64u(r.ciphertext), keys.encSecret))));
         const prev = checks[p.check_id];
         if (!prev || p.score >= prev.score) checks[p.check_id] = { score: p.score, max_score: p.max_score };
       } else if (r.kind === 'assessment' && registry) {
-        const v = registry.validAt(r.vendor_key_id, r.date);
-        if (!v.ok || v.entry.type !== 'vendor_key' || v.entry.vendor_id !== r.vendor_id) continue;
+        const pub = signerKey(r);
+        if (!pub) continue;
         for (const key of Object.keys(assessments).filter((k) => k.startsWith(`${r.vendor_id}/`))) {
           const id = key.slice(r.vendor_id.length + 1);
           const ak = await deriveAssessmentKeys(course.code, r.vendor_id, id);
           let p;
-          try { p = openRecord(r, ak.secret, fromB64u(v.entry.public_key)); } catch { continue; } finally { ak.secret.fill(0); }
+          try { p = openRecord(r, ak.secret, pub); } catch { continue; } finally { ak.secret.fill(0); }
           if (p.type === 'assessment_result' && p.assessment_id === id) assessments[key] = { ...assessments[key], score: p.score, max_score: p.max_score, seq: r.seq };
         }
       }
@@ -205,7 +232,8 @@ async function chapter(course, n) {
     n = t.chapter;
     frame = await chapterFrame(m, n, t.title);
   } catch (e) { return fail(e.message === 'hash_mismatch' || e.code ? S.tampered : S.offline); }
-  const checkId = cat.books.find((b) => b.book_id === course.book && b.edition === course.edition)?.chapters.find((c) => c.chapter === n)?.check_id;
+  const chk = cat.books.find((b) => b.book_id === course.book && b.edition === course.edition)?.chapters.find((c) => c.chapter === n);
+  const checkId = chk?.check_id && chk.check_vendor_id ? chk.check_id : null;
   const status = h('p', { role: 'status', class: 'status' });
   const markBtn = h('button', { class: 'primary', onclick: async () => {
     markBtn.disabled = true;
@@ -225,64 +253,59 @@ async function chapter(course, n) {
     h('h1', { class: 'visually-hidden' }, m.toc[idx].title),
     frame,
     h('div', { class: 'actions' }, markBtn,
-      checkId && h('button', { onclick: () => check(course, checkId) }, S.takeCheck),
+      checkId && h('button', { onclick: () => check(course, n, chk.check_vendor_id, checkId) }, S.takeCheck),
       idx > 0 && h('button', { onclick: () => chapter(course, m.toc[idx - 1].chapter) }, '← Previous'),
       idx < m.toc.length - 1 && h('button', { onclick: () => chapter(course, m.toc[idx + 1].chapter) }, 'Next →')),
     status));
 }
 
-// ---- 6. Comprehension check: scored by the operator in memory; only a sealed result is kept
-async function check(course, checkId) {
-  let c;
-  try { c = await api.check(checkId); } catch { return fail(S.offline); }
-  const fields = c.items.map((it, i) => {
-    const name = `item-${i}`;
-    const legend = h('legend', {}, `${i + 1}. ${it.prompt}`);
-    if (it.kind === 'choice') return h('fieldset', {}, legend, it.choices.map((ch, j) => h('label', { class: 'opt' }, h('input', { type: 'radio', name, value: String(j), required: true }), ' ', ch)));
-    if (it.kind === 'numeric') return h('fieldset', {}, legend, h('input', { type: 'number', name, step: 'any', required: true, 'aria-label': it.prompt }));
-    return h('fieldset', {}, legend, h('input', { type: 'text', name, maxlength: String(it.max_length ?? 40), required: true, autocomplete: 'off', 'aria-label': it.prompt }));
-  });
-  const result = h('div', { role: 'status' });
-  const form = h('form', { onsubmit: async (e) => {
-    e.preventDefault();
-    const fd = new FormData(form);
-    const answers = c.items.map((it, i) => {
-      const v = fd.get(`item-${i}`);
-      return { id: it.id, value: it.kind === 'choice' ? Number(v) : it.kind === 'numeric' ? Number(v) : String(v) };
-    });
-    const keys = await keysFor(course);
-    try {
-      const r = await api.submitCheck(checkId, { lookup_id: course.lookupId, answers, signature: signCanonical({ check_id: checkId, lookup_id: course.lookupId, answers }, keys.signSecret) });
+// ---- 6. Comprehension check: a scoring package, run by a scorer in a sandboxed frame like a vendor
+// assessment (P8: the operator never sees the answers or the score). The frame shows the score at
+// once; it reaches the university only through the feed.
+async function check(course, n, vendorId, checkId) {
+  let m;
+  try { m = await loadManifest(course.book, course.edition); } catch { return fail(S.offline); }
+  const t = m.toc.find((c) => c.chapter === n);
+  await scoredFrame(course, { vendorId, assessmentId: checkId, title: t ? S.checkFor(t.title) : S.takeCheck, back: () => chapter(course, n),
+    onSubmitted: async (score) => {
+      if (!score) return;
       const prev = course.checks[checkId];
-      if (!prev || r.score >= prev.score) course = { ...course, checks: { ...course.checks, [checkId]: { score: r.score, max_score: r.max_score } } };
+      if (!prev || score.score >= prev.score) course = { ...course, checks: { ...course.checks, [checkId]: score } };
       await courses.put(course);
-      result.replaceChildren(h('p', { class: 'score' }, S.checkScore(r.score, r.max_score)),
-        h('ul', {}, r.item_results.map((x, i) => h('li', {}, `${i + 1}. ${x.correct ? '✓' : '✗'}`))));
-    } catch { result.textContent = S.offline; }
-  } }, fields, h('div', { class: 'actions' }, h('button', { class: 'primary', type: 'submit' }, S.submit)));
-  mount(header(course), h('main', {}, h('h1', {}, c.title), form, result,
-    h('p', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); courseView(course); } }, S.back))));
+    } });
 }
 
-// ---- 7. Vendor assessment, transport option A: the vendor's page in a sandboxed frame (opaque
-// origin, no cookies or storage). The operator signs an anonymous authorization; the vendor gets the
-// per-assessment public key and never the lookup ID. The score comes back only through the feed.
+// ---- 7. Vendor assessment, transport option A: the vendor's (or scorer's) page in a sandboxed frame
+// (opaque origin, no cookies or storage). The operator signs an anonymous authorization; the frame gets
+// the per-assessment public key and never the lookup ID. The score reaches the school only through the feed.
 async function assessment(course, vendorId, assessmentId) {
   const key = `${vendorId}/${assessmentId}`;
-  let a, auth;
+  let a;
   try {
     a = (await api.catalog()).assessments?.find((x) => x.vendor_id === vendorId && x.assessment_id === assessmentId);
-    if (!a) return fail(S.assessmentUnavailable);
-    const keys = await keysFor(course);
-    const ak = await deriveAssessmentKeys(course.code, vendorId, assessmentId);
-    const body = { lookup_id: course.lookupId, vendor_id: vendorId, assessment_id: assessmentId, assess_pub: toB64u(ak.pub) };
-    ak.secret.fill(0);
-    auth = await api.authorize({ ...body, signature: signCanonical({ action: 'authorize', ...body }, keys.signSecret) });
   } catch { return fail(S.offline); }
+  if (!a) return fail(S.assessmentUnavailable);
   course = { ...course, assessments: { ...course.assessments, [key]: { title: a.title, ...(course.assessments?.[key] ?? {}) } } };
   await courses.put(course);
+  await scoredFrame(course, { vendorId, assessmentId, title: a.title, byline: S.byVendor(a.vendor_name), back: () => courseView(course),
+    onSubmitted: async () => {
+      course = { ...course, assessments: { ...course.assessments, [key]: { ...course.assessments[key], submitted: today() } } };
+      await courses.put(course);
+    } });
+}
+
+/** Gets an authorization and shows the frame it names, handing the authorization over by postMessage. */
+async function scoredFrame(course, o) {
+  let auth;
+  try {
+    const keys = await keysFor(course);
+    const ak = await deriveAssessmentKeys(course.code, o.vendorId, o.assessmentId);
+    const body = { lookup_id: course.lookupId, vendor_id: o.vendorId, assessment_id: o.assessmentId, assess_pub: toB64u(ak.pub) };
+    ak.secret.fill(0);
+    auth = await api.authorize({ ...body, signature: signCanonical({ action: 'authorize', ...body }, keys.signSecret) });
+  } catch (e) { return fail(e.status === 404 ? S.assessmentUnavailable : S.offline); }
   const status = h('p', { role: 'status', class: 'status' });
-  const frame = h('iframe', { src: auth.frame_url, sandbox: 'allow-scripts allow-forms', referrerpolicy: 'no-referrer', title: a.title, class: 'vendor-frame' });
+  const frame = h('iframe', { src: auth.frame_url, sandbox: 'allow-scripts allow-forms', referrerpolicy: 'no-referrer', title: o.title, class: 'vendor-frame' });
   let sent = false;
   const onMessage = async (ev) => {
     if (!frame.isConnected) return removeEventListener('message', onMessage);
@@ -293,16 +316,18 @@ async function assessment(course, vendorId, assessmentId) {
       // The message goes only to the frame this page created, after it said it was ready.
       frame.contentWindow.postMessage({ type: 'pac-authorization', authorization: auth.authorization }, '*');
     } else if (ev.data.type === 'pac-assessment-submitted') {
-      course = { ...course, assessments: { ...course.assessments, [key]: { ...course.assessments[key], submitted: today() } } };
-      await courses.put(course);
-      status.textContent = S.submitted;
+      // A scorer's frame also passes the score, for this device to show; the school gets it from the feed.
+      const { score, max_score } = ev.data;
+      const shown = Number.isFinite(score) && Number.isFinite(max_score) && score >= 0 && score <= max_score ? { score, max_score } : null;
+      await o.onSubmitted(shown);
+      status.textContent = shown ? S.scored : S.submitted;
     }
   };
   addEventListener('message', onMessage);
   mount(header(course), h('main', { class: 'reader' },
-    h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); removeEventListener('message', onMessage); courseView(course); } }, `← ${S.back}`)),
-    h('h1', {}, a.title),
-    h('p', { class: 'muted' }, S.byVendor(a.vendor_name)),
+    h('nav', { class: 'crumbs' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); removeEventListener('message', onMessage); o.back(); } }, `← ${S.back}`)),
+    h('h1', {}, o.title),
+    o.byline && h('p', { class: 'muted' }, o.byline),
     frame, status));
 }
 

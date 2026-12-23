@@ -78,7 +78,8 @@ const records = [];
 const plains = [
   { v: 1, type: 'chapter_complete', book: 'intro-bio', chapter: 3, date: '2026-11-21' },
   { v: 1, type: 'section_complete', book: 'intro-bio', chapter: 3, section: '3.2', date: '2026-11-21' },
-  { v: 1, type: 'check_result', check_id: 'intro-bio/1e/ch3', score: 4, max_score: 5, item_results: [{ id: 'q1', correct: true }, { id: 'q2', correct: false }], date: '2026-11-22' },
+  { v: 1, type: 'check_result', vendor_id: 'operator-checks', check_id: 'intro-bio-1e-ch3', package: 'a3'.repeat(32), book: 'intro-bio', chapter: 3, score: 1, max_score: 2,
+    item_results: [{ id: 'q1', correct: true }, { id: 'q2', correct: false }], answers: [{ id: 'q1', value: 2 }, { id: 'q2', value: 'frog' }], date: '2026-11-22' },
 ];
 for (let i = 0; i < plains.length; i++) {
   const code = CODES[i % CODES.length];
@@ -111,7 +112,7 @@ const vr = [];
 {
   const code = CODES[1];
   const k = await c.deriveAssessmentKeys(code, 'vendor-a', 'quiz-3');
-  const plaintext = { v: 1, type: 'assessment_result', assessment_id: 'quiz-3', score: 8, max_score: 10, item_results: [{ id: 'i1', correct: true }], date: '2026-11-23' };
+  const plaintext = { v: 1, type: 'assessment_result', vendor_id: 'vendor-a', assessment_id: 'quiz-3', score: 8, max_score: 10, item_results: [{ id: 'i1', correct: true }], date: '2026-11-23' };
   const eph = await fixed('vendor/0/eph');
   const ephB = c.toB64u(eph);
   const r = c.sealVendorResult(plaintext, k.pub, vendorSeed, { ephSecret: eph });

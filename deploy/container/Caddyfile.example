@@ -11,10 +11,16 @@ pac-vendor.example.org {
 		output discard
 	}
 }
+pac-scorer.example.org {
+	reverse_proxy 127.0.0.1:8790
+	log {
+		output discard
+	}
+}
 pac-client.example.org {
 	root * /srv/pac/client
 	header {
-		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://pac-operator.example.org; frame-src https://pac-vendor.example.org; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://pac-operator.example.org; frame-src https://pac-vendor.example.org https://pac-scorer.example.org; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 		Referrer-Policy no-referrer
 		X-Content-Type-Options nosniff
 		Cross-Origin-Opener-Policy same-origin
