@@ -22,6 +22,6 @@ ssh "$OPERATOR_SSH" "sudo rm -rf $D/out/bundles $D/out/registry $D/client"
 send "$OPERATOR_SSH" -C "$OUT/.." out/bundles out/registry -C "$(dirname "$CLIENT")" "$(basename "$CLIENT")" -C "$SPLIT" operator.compose.yaml operator.Caddyfile
 ssh "$SCORER_SSH" "sudo rm -rf $D/out/registry $D/out/scoring"
 send "$SCORER_SSH" -C "$OUT/.." out/registry out/scoring out/keys/vendor.json out/keys/scorer.json -C "$SPLIT" scorer.compose.yaml scorer.Caddyfile
-ssh "$OPERATOR_SSH" "cd $D && sudo docker compose -f operator.compose.yaml up -d --force-recreate operator && sudo docker compose -f operator.compose.yaml up -d caddy"
-ssh "$SCORER_SSH" "cd $D && sudo docker compose -f scorer.compose.yaml up -d --force-recreate vendor scorer && sudo docker compose -f scorer.compose.yaml up -d caddy"
+ssh "$OPERATOR_SSH" "cd $D && sudo docker compose -f operator.compose.yaml up -d --force-recreate operator && sudo docker compose -f operator.compose.yaml up -d --quiet-pull caddy"
+ssh "$SCORER_SSH" "cd $D && sudo docker compose -f scorer.compose.yaml up -d --force-recreate vendor scorer && sudo docker compose -f scorer.compose.yaml up -d --quiet-pull caddy"
 echo "pushed to $OPERATOR_SSH and $SCORER_SSH"

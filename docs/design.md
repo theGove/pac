@@ -15,10 +15,13 @@ for, the choices behind it, how it fits the other projects, and what is still op
 
 ## Where it runs
 
-Nothing is in production. A test deployment runs next to a development Canvas LMS: the connector, a development
-operator, a sample assessment vendor and the course-mode client, in Docker behind Caddy, with a test registry (a tlog-tiles log cosigned by a test witness, and the same entries as a
-signed list), as in
-[deploy/container](https://github.com/theGove/pac/tree/main/deploy/container). How to connect a Canvas is in
+Nothing is in production. A test deployment runs on three machines, one per party, in Docker behind Caddy: the
+connector next to a development Canvas LMS (the university, which also builds the test registry: a tlog-tiles log
+cosigned by a test witness, and the same entries as a signed list); the development operator and the course-mode
+client on a second server; and the scorer and a sample assessment vendor on a third. See
+[deploy/container](https://github.com/theGove/pac/tree/main/deploy/container) and
+[deploy/split](https://github.com/theGove/pac/tree/main/deploy/split). The three machines have one owner, so they
+show where the parties are separated, not that they are independent. How to connect a Canvas is in
 [setup-canvas.md](setup-canvas.md).
 
 ## The pieces
@@ -91,6 +94,7 @@ signed list), as in
 | 2026-12-22 | Milestone 1 (core, vectors, cross-check) and milestone 2 (Canvas connector, client, `pacport-csv`) built and tested end to end against a real Canvas |
 | 2026-12-22 | Milestone 3, first part: registry (as a signed list), vendor SDK, sample vendor, assessments through option A; a vendor quiz graded in Canvas end to end |
 | 2026-12-23 | Scorers, phase A: the scorer role and P8 in the specification; scoring packages, the shared runner, a stock module built from AssemblyScript, the scorer service; comprehension checks moved off the dev operator; registry entries for scorers and packages; scorer conformance checks |
+| 2026-12-23 | The test deployment split across three machines: the operator and client, and the scorer and sample vendor, each moved to their own server (`deploy/split`); keys and names unchanged |
 | 2026-12-22 | Most of milestone 4: the registry log on tiles with witness cosignatures; publisher, vendor and operator keys from it; JSON Schemas; conformance suite v1 for operators, vendors, client releases and connectors; a Workers adapter for the connector; the edition prompt and retention |
 
 What is built, and what is not yet, is in [implementation-notes.md](implementation-notes.md).
