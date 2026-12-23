@@ -92,7 +92,7 @@ services:
       SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}
     volumes:
       - ./out:/out
-      - operator-data:/operator-data:ro
+      - operator-data:/operator-data
     entrypoint: ["sh", "/app/deploy/container/build-static.sh"]
 
 volumes:

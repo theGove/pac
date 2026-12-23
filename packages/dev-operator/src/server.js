@@ -16,8 +16,9 @@ const env = process.env;
 if (!env.STEWARD_KEY && env.STEWARD_KEY_FILE && existsSync(env.STEWARD_KEY_FILE)) env.STEWARD_KEY = readFileSync(env.STEWARD_KEY_FILE, 'utf8').trim();
 const dataDir = env.DATA_DIR ?? './data';
 mkdirSync(dataDir, { recursive: true });
-const keyFile = join(dataDir, 'operator-key.json');
-if (!existsSync(keyFile)) {
+// OPERATOR_KEY_FILE: a key made elsewhere (the split deployment's build host registers and rotates it).
+const keyFile = env.OPERATOR_KEY_FILE ?? join(dataDir, 'operator-key.json');
+if (!env.OPERATOR_KEY_FILE && !existsSync(keyFile)) {
   const k = newSigningKey();
   writeFileSync(keyFile, JSON.stringify({ secret: toB64u(k.secret), public: toB64u(k.pub) }), { mode: 0o600 });
 }
