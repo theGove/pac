@@ -143,11 +143,13 @@ async function checkFramed(role, operatorBase, o) {
   const entry = await (await get('/operator.json')).json().catch(() => null);
   const catalog = await (await get('/catalog.json')).json().catch(() => null);
   const pick = (x) => (!o.vendorId || x.vendor_id === o.vendorId) && (!o.assessmentId || x.assessment_id === o.assessmentId);
-  let a = catalog?.assessments?.find(pick);
-  if (!a && role === 'scorer') {
-    // A comprehension check, which the catalog lists under its chapter.
+  let a = role === 'vendor' ? catalog?.assessments?.find(pick) : undefined;
+  if (role === 'scorer') {
+    // An assessment or comprehension check (listed under its chapter) with a scoring package in the registry.
+    const mirror = await (await get('/registry/vendors')).json().catch(() => null);
+    const pkgs = (mirror?.list?.entries ?? []).map((e) => e.entry).filter((e) => e.type === 'scoring_package');
     const checks = (catalog?.books ?? []).flatMap((b) => b.chapters.filter((c) => c.check_id && c.check_vendor_id).map((c) => ({ vendor_id: c.check_vendor_id, assessment_id: c.check_id })));
-    a = checks.find(pick);
+    a = [...(catalog?.assessments ?? []), ...checks].find((x) => pick(x) && pkgs.some((e) => e.vendor_id === x.vendor_id && e.assessment_id === x.assessment_id));
   }
   if (!check('listed', a, 'the operator\'s catalog lists the assessment')) return results;
   const parent = new URL(o.origin ?? entry?.course_mode_origin).origin;
@@ -292,9 +294,10 @@ export async function checkClient(operatorBase, o = {}) {
   let reg = null;
   if (o.stewardKey && list) reg = await openRegistry(list, o.stewardKey).catch(() => null);
   const today = new Date().toISOString().slice(0, 10);
-  const vendorOrigins = new Set((reg ? reg.vendors(today) : (list?.list?.entries ?? []).map((e) => e.entry).filter((e) => e.type === 'vendor_key')).map((e) => new URL(e.origin).origin));
+  const framed = reg ? [...reg.vendors(today), ...reg.scorers(today)] : (list?.list?.entries ?? []).map((e) => e.entry).filter((e) => e.type === 'vendor_key' || e.type === 'scorer');
+  const vendorOrigins = new Set(framed.map((e) => new URL(e.origin).origin));
   const frames = hosts(csp['frame-src']).map((s) => new URL(s).origin);
-  check('client.csp_frames', frames.every((s) => vendorOrigins.has(s)), frames.length ? `frame-src only registered vendors: ${frames.join(' ')}` : 'no frames');
+  check('client.csp_frames', frames.every((s) => vendorOrigins.has(s)), frames.length ? `frame-src only registered vendors and scorers: ${frames.join(' ')}` : 'no frames');
   check('client.referrer', page.headers.get('referrer-policy') === 'no-referrer', 'Referrer-Policy: no-referrer');
   check('client.nosniff', page.headers.get('x-content-type-options') === 'nosniff', 'X-Content-Type-Options: nosniff');
   const external = [...html.matchAll(/(?:src|href)\s*=\s*["']?(https?:)?\/\/([^"'\s>/]+)/gi)].map((m) => m[2]).filter((h) => h !== new URL(origin).host);
