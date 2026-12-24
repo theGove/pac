@@ -3,8 +3,10 @@
 # Each party makes and keeps its own key in /keys, which never leaves its host, and writes its signed
 # registry entries to /party/entries for the steward to countersign. Only public keys and signed
 # entries go to the steward.
-#   ROLES: any of operator, vendor, scorer, publisher
-#   OPERATOR_URL, CLIENT_URL, VENDOR_URL, SCORER_URL, REGISTRY_ORIGIN, SOURCE_COMMIT
+#   ROLES: any of operator, vendor, scorer, publisher, university-scorer
+#   OPERATOR_URL, CLIENT_URL, VENDOR_URL, SCORER_URL, REGISTRY_ORIGIN, SOURCE_COMMIT;
+#   UNIVERSITY_SCORER_ID and UNIVERSITY_SCORER_URL for a university's own scorer (the operator then licenses its
+#   checks to it too)
 # The operator also packs its comprehension checks (for the scorer) and builds and signs its course-mode
 # client into /party/client, with the steward key and witnesses from /registry. The publisher builds and
 # signs the sample bundle into /party/bundles.
@@ -56,11 +58,13 @@ operator)
     --field "origin=$OPERATOR_URL" --field operator_id=dev-operator
   mkdir -p /party/scoring
   S=packages/scorer/bin/pacport-scorer.js
+  # Listing a university's scorer licenses the package to that university (spec: University-hosted scorers).
+  SCORERS="[\"pacport-test-scorer\"${UNIVERSITY_SCORER_ID:+,\"$UNIVERSITY_SCORER_ID\"}]"
   for src in examples/scoring/*.json; do
     name=$(basename "$src" .json)
     id=$(node $S pack "$src" --key-file /keys/checks.json --out /party/scoring/$name | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).package")
     entry pkg-$name scoring_package checks --field vendor_id=pacport-dev-checks --field "assessment_id=$name" --field "package=$id" \
-      --json-field 'scorers=["pacport-test-scorer"]' --json-field 'services=[]'
+      --json-field "scorers=$SCORERS" --json-field 'services=[]'
   done
   # The client takes publisher keys from the registry log, through the operator's mirror.
   STEWARD_KEY=$(cat /registry/steward-public.txt) WITNESSES=$(cat /registry/witnesses.txt) \
@@ -81,6 +85,11 @@ publisher)
   P=packages/publisher/bin/pacport-publish.js
   node $P build examples/books/pond-life /party/bundles/pond-life/1.0 --publisher pacport-sample --book pond-life --edition 1.0 --published 2026-12-22 >/dev/null
   node $P sign /party/bundles/pond-life/1.0 --key-file /keys/publisher.json >/dev/null
+  ;;
+university-scorer)
+  key university-scorer "$UNIVERSITY_SCORER_URL"
+  entry university-scorer scorer university-scorer --field "scorer_id=$UNIVERSITY_SCORER_ID" --field "name=PacPort test university scorer" \
+    --field "origin=$UNIVERSITY_SCORER_URL" --field kind=university
   ;;
 *) echo "unknown role $role" >&2; exit 1;;
 esac; done

@@ -2,7 +2,7 @@
   "manifest": {
     "vendor_id": "pacport-dev-checks",
     "assessment_id": "pond-life-1.0-ch2",
-    "version": "3",
+    "version": "4",
     "title": "Check: Who Lives There",
     "kind": "check",
     "book": "pond-life",

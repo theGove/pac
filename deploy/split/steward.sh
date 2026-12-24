@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run on the steward host to build and deploy a split test deployment:
-#   OPERATOR_SSH=user@operator-host SCORER_SSH=user@scorer-host sh deploy/split/steward.sh
+#   OPERATOR_SSH=user@operator-host SCORER_SSH=user@scorer-host [UNIVERSITY_SSH=user@university-host] sh deploy/split/steward.sh
 # 1. Builds the image and sends it, the compose files and the registry's trust anchors to both hosts.
 # 2. On each host, the parties make or keep their own keys and sign their own registry entries
 #    (party.sh): the operator on the operator host; the scorer, the sample vendor and the sample
@@ -10,6 +10,9 @@
 # 4. Sends the registry to both hosts, the bundle to the operator and the packages to the scorer, and
 #    restarts the services. Prints the client release hash for the university to pin
 #    (deploy/split/university.sh <hash> on the university host).
+# With UNIVERSITY_SSH, it also has the university host make its own scorer's key and entry
+# (university.sh entries), sends it the packages licensed to it (university.sh install) and pins the new
+# client there (university.sh pin). That host's SSH key may be limited to university.sh.
 # Both SSH users need passwordless sudo; the hosts keep their files in $SPLIT_DIR (default /opt/pac),
 # with the host names in its .env (split.env.example). The steward's .env, next to this script, has the same.
 set -eu
@@ -29,6 +32,7 @@ party() {
   ssh "$1" "sudo docker run --rm --user root -e ROLES='$2' -e SOURCE_COMMIT=$SOURCE_COMMIT \
     -e OPERATOR_URL=https://$OPERATOR_HOST -e CLIENT_URL=https://$CLIENT_HOST -e VENDOR_URL=https://$VENDOR_HOST \
     -e SCORER_URL=https://$SCORER_HOST -e REGISTRY_ORIGIN=${REGISTRY_ORIGIN:-pacport-test-registry} \
+    -e UNIVERSITY_SCORER_ID=${UNIVERSITY_SCORER_ID:-} \
     -v $D/keys:/keys -v $D/party:/party -v $D/registry:/registry:ro pacport sh /app/deploy/split/party.sh"
 }
 
@@ -48,6 +52,10 @@ party "$SCORER_SSH" "vendor scorer publisher"
 rm -rf in && mkdir -p in/operator in/scorer
 ssh "$OPERATOR_SSH" "sudo tar -cz -C $D/party entries scoring" | tar -xz -C in/operator
 ssh "$SCORER_SSH" "sudo tar -cz -C $D/party entries bundles" | tar -xz -C in/scorer
+if [ -n "${UNIVERSITY_SSH:-}" ]; then
+  mkdir -p in/university
+  ssh "$UNIVERSITY_SSH" entries | tar -xz -C in/university
+fi
 docker compose -f steward.compose.yaml run --rm steward | tail -1
 
 ssh "$OPERATOR_SSH" "sudo rm -rf $D/registry $D/bundles"
@@ -59,4 +67,10 @@ send "$SCORER_SSH" -C out registry -C ../in/operator scoring
 ssh "$OPERATOR_SSH" "cd $D && sudo docker compose -f operator.compose.yaml up -d --force-recreate operator && sudo docker compose -f operator.compose.yaml up -d --quiet-pull --force-recreate caddy"
 ssh "$SCORER_SSH" "cd $D && sudo docker compose -f scorer.compose.yaml up -d --force-recreate vendor scorer && sudo docker compose -f scorer.compose.yaml up -d --quiet-pull --force-recreate caddy"
 echo "deployed to $OPERATOR_SSH and $SCORER_SSH"
-echo "client release sha256: $(ssh "$OPERATOR_SSH" "sha256sum $D/client/.well-known/pac/client-release.json" | cut -d' ' -f1)"
+PIN=$(ssh "$OPERATOR_SSH" "sha256sum $D/client/.well-known/pac/client-release.json" | cut -d' ' -f1)
+echo "client release sha256: $PIN"
+if [ -n "${UNIVERSITY_SSH:-}" ]; then
+  # The operator's checks, which list the university's scorer, are licensed to the university.
+  tar -cz -C in/operator scoring -C ../../out registry/steward-public.txt registry/witnesses.txt | ssh "$UNIVERSITY_SSH" install
+  ssh "$UNIVERSITY_SSH" pin "$PIN"
+fi

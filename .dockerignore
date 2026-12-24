@@ -9,3 +9,4 @@ examples/bundles
 deploy/split/.env
 deploy/split/out
 deploy/split/operator-data
+deploy/container/university

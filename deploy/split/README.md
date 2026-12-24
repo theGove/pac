@@ -57,6 +57,17 @@ sh deploy/split/university.sh <hash>
 The university host builds its own connector image from the repository. The operator's own data
 (`/opt/pac/data`) stays on the operator host.
 
+## A university's own scorer
+
+A university can run its own scorer for its students (spec: University-hosted scorers). On the
+university host, set `UNIVERSITY_SCORER_ID` and `UNIVERSITY_SCORER_URL` in `deploy/container/.env`,
+`university_scorer` in `connector.json`, and a reverse-proxy site for the scorer's name to port 8791. On the
+steward host set the same two in `deploy/split/.env` (the operator then lists that scorer in its checks'
+package entries, which licenses them to the university), and run `steward.sh` with `UNIVERSITY_SSH`: it has
+the university host make the scorer's key and entry, sends it the licensed packages (also used by the
+connector's re-run check), and pins the client there. On the operator host, add the scorer's origin to
+`EXTRA_FRAME_SRC` so the client may frame it.
+
 ## Moving names to the new hosts
 
 Each host's Caddy gets its own certificates once the names point at it. To move a running

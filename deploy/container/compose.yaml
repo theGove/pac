@@ -12,10 +12,13 @@ services:
       CODE_KEY: ${CODE_KEY:?set CODE_KEY in .env}
       DATABASE_URL: ${DATABASE_URL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Packages vendors licensed to the university, for the re-run check (installed by university.sh).
+      RERUN_PACKAGES_DIR: /rerun
       PORT: "8787"
     volumes:
       - ./connector.json:/config/connector.json:ro
       - connector-data:/data
+      - ./university/scoring:/rerun:ro
     ports: ["127.0.0.1:8787:8787"]
 
   operator:
@@ -76,6 +79,30 @@ services:
       - ./out/scoring:/scoring:ro
       - ./out/registry:/registry:ro
     ports: ["127.0.0.1:8790:8790"]
+
+  # The university's own scorer (spec: University-hosted scorers), for a university that runs one:
+  # docker compose --profile university-scorer up -d. Its key, made by deploy/split/university.sh entries,
+  # and the packages licensed to the university stay in ./university. Results go to the connector only.
+  university-scorer:
+    image: pacport
+    profiles: ["university-scorer"]
+    restart: unless-stopped
+    command: ["node", "packages/scorer/src/server.js"]
+    environment:
+      SCORER_ID: ${UNIVERSITY_SCORER_ID:-pacport-test-university}
+      SCORER_KEY_FILE: /keys/university-scorer.json
+      PACKAGES_DIR: /scoring
+      CONNECTOR_URL: http://connector:8787
+      REGISTRY_LOG_URL: ${OPERATOR_URL}/registry/log
+      REGISTRY_ORIGIN: ${REGISTRY_ORIGIN:-pacport-test-registry}
+      STEWARD_KEY_FILE: /registry/steward-public.txt
+      REGISTRY_WITNESSES_FILE: /registry/witnesses.txt
+      PORT: "8791"
+    volumes:
+      - ./university/keys/university-scorer.json:/keys/university-scorer.json:ro
+      - ./university/scoring:/scoring:ro
+      - ./university/registry:/registry:ro
+    ports: ["127.0.0.1:8791:8791"]
 
   # docker compose run --rm build  -> writes ./out/client and ./out/bundles
   build:
