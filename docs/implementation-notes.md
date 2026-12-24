@@ -165,6 +165,13 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 - **What is compared in a re-run.** The score, the maximum, and each item's ID and `correct` flag, in order.
 - **A re-run that fails to run** (a package that will not load, or a module error) is logged and the result is
   kept unmarked: a broken re-run is not evidence against the scorer.
+- **The steward job starts from the log.** It rebuilds its working list from the logged entries
+  (`pacport-registry list-from-log`), adds the new ones, writes the log, and only then publishes the list, so a
+  refused log (a logged entry changed) leaves both as they were and stops the deploy. Before this, a refused log
+  once left a published list that disagreed with the log.
+- **A package that gains a scorer gets a new version.** Its registry ID does not change with its scorer list, and
+  a logged entry cannot change, so the test checks went to version 5 to list the university scorer. Whether the
+  spec should make this the rule or give scorer listings their own entries is open.
 - **The client falls back** to the operator's frame when the course names no scorer, the registry cannot be read,
   or the package's entry does not list the named scorer. It keeps the named scorer with the course on that device
   and takes it from each launch, so a university that stops running one is followed at the next launch.
