@@ -14,7 +14,11 @@ export async function bodyText(r) {
   return new TextDecoder().decode(bytes);
 }
 
-export function createFeed({ db, egress, codes, operators, registry, audit, today }) {
+/**
+ * @param {any} o rerun (optional): ({ packageId, answers, vendorKey }) => the package's result on those answers,
+ *   or null when the connector does not hold that package (spec: Re-run check).
+ */
+export function createFeed({ db, egress, codes, operators, registry, audit, today, rerun }) {
   const insert = db.prepare(`INSERT OR IGNORE INTO results (enrollment_id, lookup_id, seq, kind, type, payload, record_date, received)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const stored = db.prepare('SELECT 1 AS x FROM results WHERE lookup_id = ? AND seq = ?');
@@ -23,6 +27,11 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
     WHERE kind = 'assessment' AND platform_id = ? AND context_id = ? AND vendor = ?`);
   const readingPlacements = db.prepare(`SELECT DISTINCT book, edition, chapter FROM placements
     WHERE kind = 'reading' AND platform_id = ? AND context_id = ?`);
+  const placedEnrollments = db.prepare(`SELECT DISTINCT e.* FROM enrollments e JOIN placements p ON p.platform_id = e.platform_id AND p.context_id = e.context_id
+    WHERE e.operator_id = ? AND e.retired_on IS NULL AND ((p.kind = 'assessment' AND p.vendor = ? AND p.assessment = ?) OR p.kind = 'reading')`);
+  const seenScorerResult = db.prepare('SELECT 1 AS x FROM scorer_results WHERE signature = ?');
+  const markScorerResult = db.prepare('INSERT INTO scorer_results (signature, received) VALUES (?, ?)');
+  const lowestSeq = db.prepare('SELECT MIN(seq) AS m FROM results WHERE lookup_id = ?');
   const setState = db.prepare(`INSERT INTO feed_state (operator_id, prefix, since) VALUES (?, ?, ?)
     ON CONFLICT(operator_id, prefix) DO UPDATE SET since = excluded.since`);
 
@@ -107,24 +116,48 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
     return { type: p.type, payload: { ...p, vendor_id: rec.vendor_id, ...key } };
   }
 
-  /**
-   * Comprehension checks run by a scorer: the candidates are the checks of the chapters placed in the
-   * course, from the operator's catalog.
-   */
-  async function decodeScoredCheck(rec, e, reg, catalog) {
-    const signer = resultSigner(rec, reg);
+  /** The checks of the chapters placed in the course, from the operator's catalog. */
+  async function checkCandidates(e, vendorId, catalog) {
     const cat = await catalog();
     const candidates = [];
     for (const pl of await readingPlacements.all(e.platform_id, e.context_id)) {
       const b = cat?.books?.find((x) => x.book_id === pl.book && x.edition === pl.edition);
-      for (const c of b?.chapters ?? []) if (c.check_id && c.check_vendor_id === rec.vendor_id && (pl.chapter == null || pl.chapter === c.chapter))
+      for (const c of b?.chapters ?? []) if (c.check_id && c.check_vendor_id === vendorId && (pl.chapter == null || pl.chapter === c.chapter))
         candidates.push({ id: c.check_id, book: b.book_id, chapter: c.chapter });
     }
-    const p = await openWithCandidates(rec, e, signer.pub, candidates, (p, cand) => {
-      if (p.type !== 'check_result' || p.check_id !== cand.id || p.vendor_id !== rec.vendor_id || p.book !== cand.book || p.chapter !== cand.chapter) throw new Error('invalid_record');
-      checkScorerPackage(p, signer, cand.id, rec.date, reg);
-    });
+    return candidates;
+  }
+  const acceptCheck = (rec, signer, reg) => (p, cand) => {
+    if (p.type !== 'check_result' || p.check_id !== cand.id || p.vendor_id !== rec.vendor_id || p.book !== cand.book || p.chapter !== cand.chapter) throw new Error('invalid_record');
+    checkScorerPackage(p, signer, cand.id, rec.date, reg);
+  };
+
+  /** Comprehension checks run by a scorer: the candidates are the checks of the chapters placed in the course. */
+  async function decodeScoredCheck(rec, e, reg, catalog) {
+    const signer = resultSigner(rec, reg);
+    const p = await openWithCandidates(rec, e, signer.pub, await checkCandidates(e, rec.vendor_id, catalog), acceptCheck(rec, signer, reg));
     return { type: p.type, payload: { ...p, scorer_key_id: rec.scorer_key_id } };
+  }
+
+  /**
+   * Re-run check: when the connector holds the package, runs it again on the answers in the result and
+   * marks the result with whether it gave the same score, maximum and item results. A result that differs
+   * is kept, left out of grades and reported in the audit log for the university to review.
+   */
+  async function rerunCheck(payload, reg, enrollmentId) {
+    if (!rerun || typeof payload.package !== 'string' || !Array.isArray(payload.answers)) return payload;
+    const vendorKey = (kid, vendorId) => {
+      const v = reg.validAt(kid ?? '', today());
+      return v.ok && v.entry.type === 'vendor_key' && v.entry.vendor_id === vendorId ? fromB64u(v.entry.public_key) : undefined;
+    };
+    let r;
+    try { r = await rerun({ packageId: payload.package, answers: payload.answers, vendorKey }); }
+    catch (err) { await audit('system', 'rerun_failed', { enrollment: enrollmentId, package: payload.package, reason: err.code ?? err.message }); return payload; }
+    if (!r) return payload;
+    const items = (x) => JSON.stringify((x ?? []).map((i) => [i.id, i.correct]));
+    const same = r.score === payload.score && r.max_score === payload.max_score && items(r.item_results) === items(payload.item_results);
+    if (!same) await audit('system', 'rerun_mismatch', { enrollment: enrollmentId, package: payload.package, score: payload.score, rerun_score: r.score });
+    return { ...payload, rerun: same ? 'match' : 'mismatch' };
   }
 
   /** Verifies and decrypts one record for its enrollment. Returns { type, payload } or throws. */
@@ -147,7 +180,52 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
     throw new Error('unsupported_kind');
   }
 
+  const bad = (code, status) => Object.assign(new Error(code), { status });
   return {
+    /**
+     * A sealed result from the university's own scorer (spec: University-hosted scorers), posted to the
+     * connector instead of the operator. Finds the student by trying the per-assessment keys of the
+     * enrollments where the assessment, or a book with that check, is placed.
+     * @returns {Promise<{ status: 'stored'|'duplicate' }>}
+     */
+    async acceptScorerResult(b, operatorId, scorerId) {
+      const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+      if (!scorerId) throw bad('no_university_scorer', 404);
+      for (const f of ['vendor_id', 'assessment_id', 'ciphertext', 'signature', 'scorer_key_id']) if (typeof b?.[f] !== 'string' || !b[f]) throw bad('invalid_result', 400);
+      if (!ID.test(b.vendor_id) || !ID.test(b.assessment_id)) throw bad('invalid_result', 400);
+      if (await seenScorerResult.get(b.signature)) return { status: 'duplicate' };
+      const reg = registry ? await registry.load() : null;
+      const rec = { vendor_id: b.vendor_id, ciphertext: b.ciphertext, signature: b.signature, scorer_key_id: b.scorer_key_id, date: today() };
+      let signer;
+      try { signer = resultSigner(rec, reg); } catch (err) { throw bad(err.message, 403); }
+      const me = reg.validAt(rec.scorer_key_id, rec.date).entry;
+      if (me.scorer_id !== scorerId || me.kind !== 'university') throw bad('not_this_university_scorer', 403);
+      let cat;
+      const catalog = async () => (cat ??= await operators.catalog(operatorId).catch(() => null));
+      for (const e of await placedEnrollments.all(operatorId, b.vendor_id, b.assessment_id)) {
+        const assessments = (await assessmentPlacements.all(e.platform_id, e.context_id, b.vendor_id))
+          .filter((x) => x.assessment === b.assessment_id).map((x) => ({ id: x.assessment, kind: 'assessment' }));
+        const checks = (await checkCandidates(e, b.vendor_id, catalog)).filter((c) => c.id === b.assessment_id);
+        let p;
+        try {
+          p = await openWithCandidates(rec, e, signer.pub, [...assessments, ...checks], (p, cand) => {
+            if (cand.kind !== 'assessment') return acceptCheck(rec, signer, reg)(p, cand);
+            if (p.type !== 'assessment_result' || p.assessment_id !== cand.id || p.vendor_id !== rec.vendor_id) throw new Error('invalid_record');
+            checkScorerPackage(p, signer, cand.id, rec.date, reg);
+          });
+        } catch (err) {
+          if (err.message === 'no_matching_assessment') continue;
+          throw bad(err.message, 400);
+        }
+        const payload = await rerunCheck({ ...p, scorer_key_id: rec.scorer_key_id }, reg, e.id);
+        // Not from the feed, so not a feed sequence number: these count down from -1.
+        const seq = Math.min(-1, ((await lowestSeq.get(e.lookup_id))?.m ?? 0) - 1);
+        await insert.run(e.id, e.lookup_id, seq, p.type === 'check_result' ? 'check' : 'assessment', p.type, JSON.stringify(payload), rec.date, today());
+        await markScorerResult.run(b.signature, today());
+        return { status: 'stored' };
+      }
+      throw bad('no_matching_student', 404);
+    },
     async syncOperator(operatorId) {
       const entry = await operators.entry(operatorId);
       const entryKey = entry.auth_key?.public_key ? fromB64u(entry.auth_key.public_key) : null;
@@ -188,7 +266,8 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
               reg = await registry.refresh();
               decoded = await decodeOne();
             }
-            const { type, payload } = decoded;
+            const { type } = decoded;
+            const payload = decoded.payload.scorer_key_id ? await rerunCheck(decoded.payload, reg, e.id) : decoded.payload;
             const r = await insert.run(e.id, rec.lookup_id, rec.seq, rec.kind, type, JSON.stringify(payload), rec.date, today());
             if (r.changes) stats.stored++;
           } catch (err) {

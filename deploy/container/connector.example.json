@@ -17,6 +17,7 @@
   "registry": { "log_url": "https://pac-operator.example.org/registry/log", "origin": "<registry log name>", "steward_key": "<steward public key, base64url>",
     "witnesses": [{ "name": "<witness name>", "key": "<witness public key, base64url>" }], "witness_quorum": 1 },
   "default_operator": "dev-operator",
+  "university_scorer": "<scorer ID of the university's own scorer, if it runs one>",
   "retention": { "results_days": 1095, "rotated_codes_days": 1095, "audit_days": 1095 },
   "feed_interval_minutes": 1440
 }

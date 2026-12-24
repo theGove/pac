@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // PacPort scorer (Node). Environment: PORT, SCORER_ID, SCORER_KEY_FILE ({ secret } base64url; made if missing),
+// CONNECTOR_URL (a university-hosted scorer's own connector, where its results go),
 // PACKAGES_DIR (one subdirectory per scoring package), USAGE_TOKEN (optional, for GET /pac/v1/usage), and the
 // registry as for the sample vendor: REGISTRY_LOG_URL with REGISTRY_ORIGIN, or REGISTRY_URL; STEWARD_KEY or
 // STEWARD_KEY_FILE; REGISTRY_WITNESSES or REGISTRY_WITNESSES_FILE; REGISTRY_WITNESS_QUORUM.
@@ -39,7 +40,7 @@ async function reload() {
   return fresh.size;
 }
 
-const scorer = await createScorer({ scorerId: env.SCORER_ID ?? 'pacport-test-scorer', secret, registry, packages });
+const scorer = await createScorer({ scorerId: env.SCORER_ID ?? 'pacport-test-scorer', secret, registry, packages, connectorUrl: env.CONNECTOR_URL });
 console.log(`packages loaded: ${await reload()}`);
 setInterval(() => reload().catch((e) => console.error('package reload failed:', e.code ?? e.message)), 600_000).unref();
 const st = (f, type) => ({ body: readFileSync(new URL(`../static/${f}`, import.meta.url), 'utf8'), type });

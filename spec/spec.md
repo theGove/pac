@@ -86,7 +86,7 @@ The protocol guarantees that identity and course activity are never held togethe
 | Operator forges or alters scores | Vendor or scorer signatures verified by the university against the public key registry |
 | Operator writes its own assessments and links scores to profiles | Scored only by a separate scorer (P8); the operator never sees answers or scores; connectors reject results for an operator's own vendor IDs that a scorer did not sign |
 | Scorer links one student's assessments | Fresh per-assessment keys; no lookup ID sent to the scorer; no network addresses in its logs |
-| Scorer alters a score | Scorer signature; the sealed result carries the answers, so the package can be run again on them (Re-run check, planned) |
+| Scorer alters a score | Scorer signature; the sealed result carries the answers, so the package can be run again on them (Re-run check) |
 | Leaked or shared code | The university rotates the code and ignores events under the old lookup ID |
 | Shared computer | Session-only storage option; "Not you?" removal |
 | Malicious client update exfiltrates the code | Open-source client, reproducible builds, published hashes, client pinning by the connector, strict CSP, audits |
@@ -419,7 +419,7 @@ The flow is the assessment flow, with the scorer in the vendor's place:
 
 - **Central.** One scorer serves the students of many universities, for the vendors that choose it. It must be a separate organization from every operator whose students it scores (P8).
 - **Enclave.** A central scorer running inside a hardware-protected enclave, so that the company running the machine cannot read packages, answers or scores. The steward registers the enclave's key with the measurement of the published, reproducible build it attests to.
-- **University-hosted.** A university runs a scorer for its own students, so no party outside it sees answers or scores. Planned: see below.
+- **University-hosted.** A university runs a scorer for its own students, so no party outside it sees answers or scores (below).
 
 ### Scorer obligations
 
@@ -430,10 +430,22 @@ The flow is the assessment flow, with the scorer in the vendor's place:
 - **Usage and statistics.** A scorer reports to each vendor only usage counts per package and month, and, if the vendor asks, item statistics aggregated over at least 20 results for that package. Nothing per student or per result.
 - **Certification.** The steward certifies scorers, with an independent audit every year against these obligations and P8.
 
+### University-hosted scorers
+
+A university may run a scorer for its own students, so no party outside the university sees their answers or scores. Its `scorer` entry has `kind` `university`.
+
+- **Choosing it without telling the operator.** The connector names its university's scorer in the launch fragment, `s=<scorer-id>`, and the client keeps it with the course on that device. When the registry's `scoring_package` entry for the package named in the authorization lists that scorer, the client frames `<its origin>/pac/v1/frame` instead of the `frame_url` the operator returned, and otherwise the operator's. The operator issues the authorization as usual and never learns which scorer was used. The course-mode client's content security policy must allow frames from the scorer's origin.
+- **Return.** The scorer returns the sealed result to its own university's connector, never to the operator: `POST <connector>/pac/v1/scorer-results` with `{ vendor_id, assessment_id, ciphertext, signature, scorer_key_id }`. It does not use the return handle. If returning fails, it releases the authorization so the student can try again.
+- **Acceptance.** The connector accepts such a result only from the scorer it is configured with, registered with kind `university` and valid on the result's date. It checks the signature and the package's registration as for results in the feed, and finds the student by trying the per-assessment keys of the enrollments in courses where that assessment, or the book of that check, is placed. A result it has already stored is ignored.
+- **What the student sees.** Results from a university scorer are not in the operator's feed, so a student on another device sees them only where the university shows them. The frame still shows the score at once.
+- **Licence.** Listing a university scorer in a `scoring_package` entry is the vendor's licence for that university to hold the package. A vendor that does not list it leaves the university's students with the central scorers the entry lists.
+
+### Re-run check
+
+A sealed scorer result carries the student's answers, so a connector that holds the package can run it again with the shared runner (`pac-score/1`) and compare it with the result: the score, the maximum and each item's result must be equal. A connector may re-run every result, a sample, or none. When a re-run differs, the connector keeps the result, marks it, leaves it out of grades and reports it to the university for review. A connector holds a package only under the vendor's licence, on the same terms as a scorer; a vendor may instead allow re-runs only by an auditor bound by confidentiality, or none.
+
 ### Planned for later versions
 
-- **University-hosted scorers.** The connector names its university's scorer in the launch fragment, so the operator never learns it; the scorer returns results straight to its connector, not to the operator's feed. Needs the vendor's licence for the university to hold its packages.
-- **Re-run check.** Because results carry the answers, a connector (or an auditor) that holds a package can run it again with the shared runner and compare scores, so a scorer cannot change a score unseen. Re-runs need the vendor's licence.
 - **Outside services.** Host functions (starting with AI model calls) that a scorer offers to packages that declare them, calling only steward-approved providers that keep no data, never an address a vendor or operator controls, with every request and response recorded in the sealed result. A `long` item kind for written answers, allowed only with such services and only where the university permits it.
 
 ## Results feed and retrieval
@@ -513,6 +525,7 @@ The university connector is open-source software that the university deploys and
 | Connector → operator's course-mode origin | Browser redirect with the code in the URL fragment | None. The code is random, and the fragment is never sent to a server |
 | Connector ← results feed | Bulk download of public ciphertext | None. The connector sends nothing out except requests for public data |
 | Student ↔ vendor or scorer | The operator's transport options | None. Only the anonymous authorization and the student's answers |
+| University scorer → connector | Sealed results, inside the university | None beyond what the university holds anyway |
 
 Because the connector runs under the university's control, it acts for the institution. FERPA sees the code-to-student mapping as held by the school. The university reviews the connector's code instead of negotiating a data agreement with a vendor.
 
@@ -522,7 +535,7 @@ Because the connector runs under the university's control, it acts for the insti
 - **Content placement.** It supports LTI Deep Linking. Instructors use it to place readings (book, pinned edition, chapter) and assessments (vendor ID, assessment ID) in their course. A placement holds no code, student data or operator address, so it stays valid if the university changes operators.
 - **Copy-forward.** Placements survive the LMS's own course copy. A copied course gets fresh codes and seats when students first launch it, so a returning student cannot be linked to an earlier attempt.
 - **Edition prompt.** The first time an instructor opens a reading placement in a course (a new course, or one copied from an earlier term) and the operator's catalog has a newer edition of that book, the connector lists every reading of that book in the course that would change and asks once whether to move or keep. Editions compare numerically by dot-separated parts (`1.10` is newer than `1.9`). A chapter missing from the new edition stays on its old edition.
-- **Retrieval and grades.** It pulls the results feed by snapshot or prefix and decrypts and verifies results. It writes scores to the gradebook through LTI Assignment and Grade Services.
+- **Retrieval and grades.** It pulls the results feed by snapshot or prefix and decrypts and verifies results, and accepts results from its university's own scorer, if it has one (University-hosted scorers). It may re-run scorer results (Re-run check). It writes scores to the gradebook through LTI Assignment and Grade Services.
 - **Grades.** A graded reading placement scores the best comprehension-check result for its chapter as a percentage, or 100 once the chapter is marked complete if it has no check. A graded assessment placement scores the best result as a percentage. Attempts are unlimited in protocol v1, and the connector says so ("students may retake; the best score counts") when an instructor places a graded item.
 - **Seat tokens.** In phase 2, it runs the blind-token service.
 - **Student rights.** It supports inspection and amendment requests from decrypted data.
@@ -603,7 +616,7 @@ No other PAC data goes in custom parameters, and never a code, lookup ID or oper
 
 ### Launch
 
-- Show the launch link with the code (and seat token, in phase 2) in the URL fragment: `c` (code), `t` (seat token), and for readings `e` (edition) and `ch` (chapter), as in `/book/<book-id>#c=…&e=1.0&ch=3`; assessments open `/assessment/<vendor-id>/<assessment-id>#c=…`. Edition and chapter are not secret, but the fragment keeps them out of operator logs.
+- Show the launch link with the code (and seat token, in phase 2) in the URL fragment: `c` (code), `t` (seat token), `s` (the university's own scorer, if it has one), and for readings `e` (edition) and `ch` (chapter), as in `/book/<book-id>#c=…&e=1.0&ch=3`; assessments open `/assessment/<vendor-id>/<assessment-id>#c=…`. Edition and chapter are not secret, but the fragment keeps them out of operator logs.
 - Show the code words beside the link.
 - Any LTI launch ends at the university connector, which then sends the browser to the operator with a plain link. Operators are never LTI tools, so no course context or user ID reaches them.
 - Never put the student's name or any other LMS data in the link.

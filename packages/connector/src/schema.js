@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS deep_link_sessions (
   id TEXT PRIMARY KEY, platform_id TEXT NOT NULL, deployment_id TEXT NOT NULL, context_id TEXT,
   return_url TEXT NOT NULL, data TEXT, accept_line_item INTEGER NOT NULL, created INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS scorer_results ( signature TEXT PRIMARY KEY, received TEXT NOT NULL );
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, platform_id TEXT, context_id TEXT, subject TEXT, created INTEGER NOT NULL
 );

@@ -7,6 +7,8 @@
  *   CODE_KEY        32-byte base64url key that encrypts codes at rest (required in production; use a KMS)
  *   ADMIN_PASSWORD  enables /admin
  *   PORT            default 8787
+ *   RERUN_PACKAGES_DIR  scoring packages the vendor licensed to the university for the re-run check (one
+ *                   subdirectory each); scorer results for them are run again and compared
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,6 +19,8 @@ import { createConnector } from './app.js';
 import { importCodeKey } from './codes.js';
 import { serve } from './http.js';
 import { STATIC_FILES } from './static.js';
+import { loadPackages } from '@pacport/scorer/load';
+import { runIsolated } from '@pacport/scorer/runner';
 
 const env = process.env;
 const dataDir = env.DATA_DIR ?? './data';
@@ -43,9 +47,22 @@ async function openDb() {
   return new pg.Pool({ connectionString: env.DATABASE_URL, max: Number(env.DATABASE_POOL ?? 5) });
 }
 
+// Re-run check: packages are read (and their signatures checked) at most every 10 minutes.
+let held = { at: 0, packages: new Map() };
+async function rerun({ packageId, answers, vendorKey }) {
+  if (Date.now() - held.at > 600_000) {
+    const { packages, rejected } = await loadPackages(env.RERUN_PACKAGES_DIR, vendorKey);
+    for (const r of rejected) console.error(`re-run package ${r.dir} not loaded: ${r.reason}`);
+    held = { at: Date.now(), packages };
+  }
+  const pkg = held.packages.get(packageId);
+  return pkg ? runIsolated(pkg.moduleBytes, { answers, items: pkg.items }, pkg.data, pkg.manifest.limits) : null;
+}
+
 const connector = await createConnector({
   config, db: await openDb(), codeKey, toolKey,
   adminPassword: env.ADMIN_PASSWORD, wordLists: loadWordLists('v1'), staticFiles: STATIC_FILES,
+  rerun: env.RERUN_PACKAGES_DIR ? rerun : undefined,
 });
 const port = Number(env.PORT ?? 8787);
 await serve(connector.handle, port);

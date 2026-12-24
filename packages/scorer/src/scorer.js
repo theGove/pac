@@ -4,7 +4,8 @@
  *      `package` claim names a package this scorer holds, registered for that assessment with this scorer allowed;
  *   2. runs the package's module on the answers with the shared runner;
  *   3. seals the result, with the package ID and the answers, to the per-assessment key and signs it;
- *   4. returns it to the operator that issued the authorization.
+ *   4. returns it to the operator that issued the authorization, or, for a university-hosted scorer, to its
+ *      own university's connector (never to the operator).
  * It learns no identity, no lookup ID and nothing that links two assessments. Nothing here keeps
  * answers or scores; usage is counted per package and month only.
  */
@@ -15,9 +16,10 @@ const MAX_TEXT = 40;
 
 /**
  * @param {{ scorerId: string, secret: Uint8Array, registry: () => Promise<any>,
- *   packages: Map<string, any>, fetch?: typeof fetch, now?: () => number,
+ *   packages: Map<string, any>, fetch?: typeof fetch, now?: () => number, connectorUrl?: string,
  *   run?: (pkg: any, input: { answers: any[], items: any[] }) => Promise<any> }} o
  *   packages: package ID -> an opened package (openPackage). run defaults to runIsolated.
+ *   connectorUrl: for a scorer registered with kind "university", its university's connector.
  */
 export async function createScorer(o) {
   const scorerKeyId = await keyId(publicKeyFor(o.secret));
@@ -95,9 +97,24 @@ export async function createScorer(o) {
     return { sealed: { handle: claims.handle, assessment_id: claims.assessment_id, ciphertext, signature, scorer_key_id: scorerKeyId }, result };
   }
 
-  /** Sends a sealed result to the issuing operator's API (its registry entry's feed_endpoint). */
+  /**
+   * Sends a sealed result to the issuing operator's API (its registry entry's feed_endpoint), or, when this
+   * scorer is registered as a university's own, to that university's connector (spec: University-hosted
+   * scorers), without the return handle.
+   */
   async function returnResult(claims, sealed) {
     const reg = await o.registry();
+    const me = reg.validAt(scorerKeyId, today());
+    if (me.ok && me.entry.kind === 'university') {
+      if (!o.connectorUrl) throw new PacError('result_rejected', 'no connector configured');
+      const { handle, ...rest } = sealed;
+      const body = { vendor_id: claims.aud, ...rest };
+      const r = await doFetch(`${o.connectorUrl.replace(/\/$/, '')}/pac/v1/scorer-results`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), referrerPolicy: 'no-referrer',
+      });
+      if (!r.ok) throw new PacError('result_rejected', String(r.status));
+      return r.json();
+    }
     const op = reg.operator(claims.iss, today());
     if (!op) throw new PacError('unknown_key', 'operator');
     const r = await doFetch(`${op.feed_endpoint.replace(/\/$/, '')}/results`, {

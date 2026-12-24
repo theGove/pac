@@ -4,6 +4,7 @@
  *   reading with a chapter that has a comprehension check: the best check score, as a percentage;
  *   reading without a check: 100 once the chapter is marked complete;
  *   vendor assessment: the best vendor-signed result, as a percentage.
+ * A scorer result whose re-run gave a different result is left out (spec: Re-run check).
  * Only the final score joins the LMS's data; codes, lookup IDs and item-level results never do.
  */
 export function createGrades({ db, lti, platforms, audit }) {
@@ -16,7 +17,8 @@ export function createGrades({ db, lti, platforms, audit }) {
     ON CONFLICT(placement_id, subject) DO UPDATE SET score = excluded.score, posted = excluded.posted`);
 
   const best = (rs) => Math.round((Math.max(...rs.map((c) => c.score / c.max_score)) * 100) * 100) / 100;
-  function scoreFor(p, rows) {
+  function scoreFor(p, all) {
+    const rows = all.filter((r) => JSON.parse(r.payload).rerun !== 'mismatch');
     if (p.kind === 'assessment') {
       const rs = rows.map((r) => JSON.parse(r.payload)).filter((x) => x.type === 'assessment_result' && x.vendor_id === p.vendor && x.assessment_id === p.assessment && x.max_score > 0);
       return rs.length ? best(rs) : null;

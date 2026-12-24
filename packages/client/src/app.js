@@ -1,12 +1,12 @@
 /**
  * PAC reference course-mode client. Launch links: /book/<book-id>#c=<code>&e=<edition>&ch=<chapter>
- * and /assessment/<vendor-id>/<assessment-id>#c=<code>.
+ * and /assessment/<vendor-id>/<assessment-id>#c=<code>, with s=<scorer-id> when the university runs its own scorer.
  * The fragment is read and removed before anything else runs. The code, keys and the student's name
  * never leave this browser.
  */
 import {
   codeWords, deriveProfile, fromB64u, normalizeCode, openRecord, parseBlocklist, parseWordList, phrase, sealRecord,
-  signCanonical, toB64u, verifyRecord, open as openSealed, fromUtf8, checkPlaintext, deriveAssessmentKeys,
+  signCanonical, toB64u, verifyRecord, open as openSealed, fromUtf8, checkPlaintext, deriveAssessmentKeys, decodeAuthorization,
 } from '@pacport/core';
 import { registry as vendorRegistry } from './registry.js';
 import adjectives from '../../../spec/wordlists/v1/adjectives.txt';
@@ -29,8 +29,9 @@ const launch = (() => {
   const a = location.pathname.match(/^\/assessment\/([a-z0-9][a-z0-9._-]*)\/([a-z0-9][a-z0-9._-]*)$/);
   if (location.hash) history.replaceState(null, '', location.pathname);
   if (!frag.get('c')) return null;
+  const s = frag.get('s');
   return { code: frag.get('c'), book, edition: frag.get('e'), chapter: Number(frag.get('ch')) || null, seat: frag.get('t'),
-    assessment: a ? { vendor: a[1], id: a[2] } : null };
+    scorer: s && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(s) ? s : null, assessment: a ? { vendor: a[1], id: a[2] } : null };
 })();
 
 const keysCache = new Map();
@@ -75,6 +76,11 @@ async function start() {
   keysCache.set(keys.lookupId, keys);
   if (existing && !existing.book && launch.book) {
     course = { ...existing, book: launch.book, edition: launch.edition };
+    await courses.put(course);
+  }
+  // The university's own scorer, if it has one: kept with the course, and named again at every launch.
+  if ((course.scorer ?? null) !== launch.scorer) {
+    course = { ...course, scorer: launch.scorer };
     await courses.put(course);
   }
   if (launch.assessment) return assessment(course, launch.assessment.vendor, launch.assessment.id);
@@ -294,6 +300,24 @@ async function assessment(course, vendorId, assessmentId) {
     } });
 }
 
+/**
+ * The frame for an authorization: the university's own scorer when the course names one and the registry
+ * lets it run this package (spec: University-hosted scorers), otherwise the one the operator returned. The
+ * operator never learns which.
+ */
+async function frameUrl(course, auth) {
+  if (!course.scorer) return auth.frame_url;
+  try {
+    const pkg = decodeAuthorization(auth.authorization).claims?.package;
+    const reg = pkg && await vendorRegistry();
+    const date = today();
+    const entry = reg?.packageEntry(pkg, date);
+    const scorer = entry?.scorers?.includes(course.scorer) && reg.scorer(course.scorer, date);
+    if (scorer?.kind === 'university') return `${new URL(scorer.origin).origin}/pac/v1/frame`;
+  } catch { /* fall back to the operator's frame */ }
+  return auth.frame_url;
+}
+
 /** Gets an authorization and shows the frame it names, handing the authorization over by postMessage. */
 async function scoredFrame(course, o) {
   let auth;
@@ -305,7 +329,7 @@ async function scoredFrame(course, o) {
     auth = await api.authorize({ ...body, signature: signCanonical({ action: 'authorize', ...body }, keys.signSecret) });
   } catch (e) { return fail(e.status === 404 ? S.assessmentUnavailable : S.offline); }
   const status = h('p', { role: 'status', class: 'status' });
-  const frame = h('iframe', { src: auth.frame_url, sandbox: 'allow-scripts allow-forms', referrerpolicy: 'no-referrer', title: o.title, class: 'vendor-frame' });
+  const frame = h('iframe', { src: await frameUrl(course, auth), sandbox: 'allow-scripts allow-forms', referrerpolicy: 'no-referrer', title: o.title, class: 'vendor-frame' });
   let sent = false;
   const onMessage = async (ev) => {
     if (!frame.isConnected) return removeEventListener('message', onMessage);

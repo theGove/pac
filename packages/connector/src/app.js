@@ -20,7 +20,9 @@ const SESSION_TTL = 3600_000;
 /**
  * @param {{ config: any, db: any, codeKey: CryptoKey, toolKey: { privateJwk: any, publicJwk: any },
  *   adminPassword?: string, wordLists: any, staticFiles: Record<string, { body: string|Uint8Array, type: string }>,
- *   baseFetch?: typeof fetch }} o
+ *   baseFetch?: typeof fetch, rerun?: (o: { packageId: string, answers: any[], vendorKey: Function }) => Promise<any> }} o
+ *   config.university_scorer: the scorer ID of the university's own scorer, if it has one (spec: University-hosted
+ *   scorers). rerun: runs a package the connector holds again on a result's answers (spec: Re-run check).
  */
 export async function createConnector(o) {
   const { config } = o;
@@ -47,7 +49,7 @@ export async function createConnector(o) {
   const lti = createLti({ db, egress, platforms: config.platforms, publicUrl, toolKey: o.toolKey });
   const registry = createRegistry({ db, egress, config: config.registry });
   const operators = createOperators({ db, egress, configured: config.operators, registry });
-  const feed = createFeed({ db, egress, codes, operators, registry, audit, today });
+  const feed = createFeed({ db, egress, codes, operators, registry, audit, today, rerun: o.rerun });
   const grades = createGrades({ db, lti, platforms: config.platforms, audit });
   const operatorFor = () => config.default_operator ?? config.operators[0].id;
 
@@ -139,12 +141,15 @@ export async function createConnector(o) {
     const { code } = await codes.findOrIssue({ platformId: l.platform.id, deploymentId: l.deploymentId, contextId: l.contextId, subject: l.subject, operatorId });
     const cw = await codeWords(code, o.wordLists);
     const origin = entry.course_mode_origin.replace(/\/$/, '');
+    // The university's own scorer, if any, goes in the fragment, so the operator never learns it.
+    const s = config.university_scorer ? { s: config.university_scorer } : {};
     if (p.kind === 'assessment') {
-      const frag = new URLSearchParams({ c: formatCode(code) });
+      const frag = new URLSearchParams({ c: formatCode(code), ...s });
       return interstitial({ words: phrase(cw.words), origin, path: `/assessment/${p.vendor}/${p.assessment}`, fragment: frag.toString(), title: p.title });
     }
     const frag = new URLSearchParams({ c: formatCode(code), e: p.edition ?? '' });
     if (p.chapter) frag.set('ch', String(p.chapter));
+    if (s.s) frag.set('s', s.s);
     return interstitial({ words: phrase(cw.words), origin, path: `/book/${p.book}`, fragment: frag.toString(), title: p.title });
   }
 
@@ -180,6 +185,11 @@ ${pending.map((x) => `<tr><td>${esc(x.title ?? x.book)}${x.chapter ? `, chapter 
     const all = (await db.prepare(`SELECT r.type, r.payload FROM results r JOIN enrollments e ON e.id = r.enrollment_id WHERE e.platform_id = ? AND e.context_id = ?`).all(l.platform.id, l.contextId))
       .map((r) => JSON.parse(r.payload));
     const li = await db.prepare('SELECT * FROM line_items WHERE placement_id = ?').get(p.id);
+    // Re-run check: results whose re-run differed are held out of grades for the university to review.
+    const rerunRow = (rs) => {
+      const ran = rs.filter((x) => x.rerun).length, held = rs.filter((x) => x.rerun === 'mismatch').length;
+      return ran ? `<tr><th>Re-run check</th><td>${ran} re-run${held ? `, <strong>${held} differed</strong> (held out of grades; see the audit log)` : ', all matched'}</td></tr>` : '';
+    };
     const sync = `<form method="post" action="/staff/sync"><input type="hidden" name="session" value="${sid}"><button class="primary">Sync results now</button></form>`;
     if (p.kind === 'assessment') {
       const results = all.filter((x) => x.type === 'assessment_result' && x.vendor_id === p.vendor && x.assessment_id === p.assessment && x.max_score > 0);
@@ -188,7 +198,7 @@ ${pending.map((x) => `<tr><td>${esc(x.title ?? x.book)}${x.chapter ? `, chapter 
 <p>Assessment ${esc(p.assessment)} from ${esc(p.vendor)}.</p>
 <table><tr><th>Students with a code in this course</th><td>${enrolled}</td></tr>
 <tr><th>Results received</th><td>${results.length}${avg != null ? ` (average ${avg}%)` : ''}</td></tr>
-<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync. Students may retake; the best score counts.' : 'Not graded.'}</td></tr></table>
+${rerunRow(results)}<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync. Students may retake; the best score counts.' : 'Not graded.'}</td></tr></table>
 ${sync}
 <p class="muted">Each result is signed by the vendor, or by the scorer that ran the vendor's scoring package, and checked against the registry. Neither learns who the student is.</p>`);
     }
@@ -201,9 +211,9 @@ ${sync}
 <table><tr><th>Students with a code in this course</th><td>${enrolled}</td></tr>
 <tr><th>Chapter completions received</th><td>${completed}</td></tr>
 <tr><th>Comprehension checks received</th><td>${checks.length}${avg != null ? ` (average ${avg}%)` : ''}</td></tr>
-<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync. Students may retake; the best score counts.' : 'Not graded.'}</td></tr></table>
+${rerunRow(checks)}<tr><th>Gradebook</th><td>${li ? 'Scores are posted automatically after each feed sync. Students may retake; the best score counts.' : 'Not graded.'}</td></tr></table>
 ${sync}
-<p class="muted">Results arrive from the operator's encrypted feed. Students see the same reading in course mode; this page shows only totals.</p>`);
+<p class="muted">Results arrive from the operator's encrypted feed${config.university_scorer ? ', and from the university\'s own scorer' : ''}. Students see the same reading in course mode; this page shows only totals.</p>`);
   }
 
   async function deepLinkPicker(l) {
@@ -327,6 +337,18 @@ ${rows.map((r) => `<tr><td>${r.seq}</td><td>${esc(r.record_date)}</td><td>${esc(
           return f ? new Response(/** @type {any} */ (f.body), { headers: { 'content-type': f.type, ...SECURITY_HEADERS, 'cache-control': 'public, max-age=300' } }) : new Response('not found', { status: 404 });
         }
         if (path === '/lti/jwks') return Response.json({ keys: [o.toolKey.publicJwk] });
+        if (path === '/pac/v1/scorer-results' && req.method === 'POST') {
+          // From the university's own scorer only; the signature and registry entry decide, not the caller.
+          const t = await req.text();
+          let b;
+          try { if (t.length > 65_536) throw new Error(); b = JSON.parse(t); } catch { return Response.json({ error: 'invalid_result' }, { status: 400, headers: SECURITY_HEADERS }); }
+          try {
+            return Response.json(await feed.acceptScorerResult(b, operatorFor(), config.university_scorer), { headers: SECURITY_HEADERS });
+          } catch (e) {
+            await audit('system', 'scorer_result_rejected', { reason: e.message });
+            return Response.json({ error: e.status ? e.message : 'internal' }, { status: e.status ?? 500, headers: SECURITY_HEADERS });
+          }
+        }
         if (path === '/lti/config.json') return Response.json(canvasConfig(publicUrl, o.toolKey.publicJwk));
         if (path === '/lti/login') {
           const params = req.method === 'POST' ? await form(req) : Object.fromEntries(url.searchParams);
