@@ -1,6 +1,7 @@
 # Scorer host of a split test deployment: the scorer and the sample vendor, each run as a separate
-# party from the operator. Settings come from .env (see split.env.example). The built files
-# (out/registry, out/scoring and the two key files) are copied here by push.sh.
+# party from the operator. Settings come from .env (see split.env.example). Their keys, and the sample
+# publisher's, stay in ./keys (made here by party.sh); steward.sh copies in the registry (./registry) and
+# the operator's scoring packages (./scoring).
 services:
   vendor:
     image: pacport
@@ -15,8 +16,8 @@ services:
       REGISTRY_WITNESSES_FILE: /registry/witnesses.txt
       PORT: "8789"
     volumes:
-      - ./out/keys/vendor.json:/keys/vendor.json:ro
-      - ./out/registry:/registry:ro
+      - ./keys/vendor.json:/keys/vendor.json:ro
+      - ./registry:/registry:ro
     ports: ["127.0.0.1:8789:8789"]
     mem_limit: 192m
 
@@ -35,9 +36,9 @@ services:
       USAGE_TOKEN: ${SCORER_USAGE_TOKEN:-}
       PORT: "8790"
     volumes:
-      - ./out/keys/scorer.json:/keys/scorer.json:ro
-      - ./out/scoring:/scoring:ro
-      - ./out/registry:/registry:ro
+      - ./keys/scorer.json:/keys/scorer.json:ro
+      - ./scoring:/scoring:ro
+      - ./registry:/registry:ro
     ports: ["127.0.0.1:8790:8790"]
     mem_limit: 320m
 

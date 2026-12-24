@@ -3,3 +3,9 @@ operator-data/
 caddy-data/
 data/
 client/
+in/
+keys/
+party/
+registry/
+bundles/
+scoring/

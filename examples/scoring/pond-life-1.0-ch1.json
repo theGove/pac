@@ -2,7 +2,7 @@
   "manifest": {
     "vendor_id": "pacport-dev-checks",
     "assessment_id": "pond-life-1.0-ch1",
-    "version": "2",
+    "version": "3",
     "title": "Check: What Makes a Pond",
     "kind": "check",
     "book": "pond-life",
