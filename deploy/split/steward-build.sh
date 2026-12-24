@@ -15,7 +15,8 @@ L=/out/registry/registry.json.new
 if [ -f /out/registry/registry.json ]; then cp /out/registry/registry.json $L; else rm -f $L; fi
 for e in /in/*/entries/*.json; do node $R countersign "$e" --steward-key $K/steward.json --list $L | grep -v '^unchanged' || true; done
 # This test steward treats a party's new key as replacing its old one: the old key is revoked from the
-# day the new one starts (what it signed before stays valid).
+# day after the new one starts. Revocation dates are whole days, and the old key may have signed
+# results earlier on the day it was replaced; what it signed before then stays valid.
 node -e "
   const { entries } = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).list;
   const list = entries.map((s) => s.entry);
@@ -26,7 +27,11 @@ node -e "
     if (revoked.has(e.key_id)) continue;
     const newer = keyed.filter((n) => n.type === e.type && party(n) === party(e) && n.key_id !== e.key_id && !revoked.has(n.key_id) && n.valid_from >= e.valid_from);
     const next = newer.sort((a, b) => (a.valid_from < b.valid_from ? 1 : -1))[0];
-    if (next && list.indexOf(next) > list.indexOf(e)) { console.log(e.key_id + ' ' + next.valid_from + ' ' + e.type + ':' + party(e)); revoked.add(e.key_id); }
+    if (!next || list.indexOf(next) < list.indexOf(e)) continue;
+    const from = new Date(next.valid_from + 'T00:00:00Z');
+    from.setUTCDate(from.getUTCDate() + 1);
+    console.log(e.key_id + ' ' + from.toISOString().slice(0, 10) + ' ' + e.type + ':' + party(e));
+    revoked.add(e.key_id);
   }" $L | while read -r kid from what; do
   node $R revoke "$kid" --from "$from" --reason "superseded: $what registered a new key" --steward-key $K/steward.json --list $L
 done

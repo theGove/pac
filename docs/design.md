@@ -16,14 +16,15 @@ for, the choices behind it, how it fits the other projects, and what is still op
 ## Where it runs
 
 Nothing is in production. A test deployment runs on four machines, one per party, in Docker behind Caddy: the
-connector next to a development Canvas LMS (the university); the test steward, which builds the client, the
-sample bundle, the scoring packages and the registry (a tlog-tiles log cosigned by a test witness, and the same
-entries as a signed list) and pushes them out; the development operator and the course-mode client on a third;
-and the scorer and a sample assessment vendor on a fourth. See
-[deploy/container](https://github.com/theGove/pac/tree/main/deploy/container) and
-[deploy/split](https://github.com/theGove/pac/tree/main/deploy/split). The machines have one owner, and the
-steward's build still makes every party's test key, so they show where the parties are separated, not that
-they are independent. How to connect a Canvas is in [setup-canvas.md](setup-canvas.md).
+connector next to a development Canvas LMS (the university); the test steward, which countersigns the parties'
+registry entries and publishes the registry (a tlog-tiles log cosigned by a test witness, and the same entries as
+a signed list); the development operator and the course-mode client on a third; and the scorer, a sample
+assessment vendor and a sample publisher on a fourth. Each party makes and keeps its own key on its own machine
+and signs its own entry; the operator signs its client and scoring packages, and the publisher its bundle, there.
+See [deploy/container](https://github.com/theGove/pac/tree/main/deploy/container) and
+[deploy/split](https://github.com/theGove/pac/tree/main/deploy/split). The machines have one owner, so they show
+where the parties are separated, not that they are independent. How to connect a Canvas is in
+[setup-canvas.md](setup-canvas.md).
 
 ## The pieces
 
@@ -97,6 +98,7 @@ they are independent. How to connect a Canvas is in [setup-canvas.md](setup-canv
 | 2026-12-23 | Scorers, phase A: the scorer role and P8 in the specification; scoring packages, the shared runner, a stock module built from AssemblyScript, the scorer service; comprehension checks moved off the dev operator; registry entries for scorers and packages; scorer conformance checks |
 | 2026-12-23 | The test deployment split across three machines: the operator and client, and the scorer and sample vendor, each moved to their own server (`deploy/split`). The operator and client then moved to `privacourse.com` names and the scorer to a `usemycloud.org` name, with new keys (the old ones revoked); the connector now re-reads a moved operator's entry at once |
 | 2026-12-23 | The test steward moved to a fourth machine (`deploy/split/steward.sh`); the university host now only builds its connector and pins the client release the steward built (`university.sh`). The connector tells students when course mode can't be reached instead of reporting a mismatch |
+| 2026-12-24 | Each party in the test deployment makes its own key on its own machine and signs its own registry entry; the steward only countersigns, and revokes a superseded key from the day after its replacement starts. The connector no longer checks a stored feed record again |
 | 2026-12-22 | Most of milestone 4: the registry log on tiles with witness cosignatures; publisher, vendor and operator keys from it; JSON Schemas; conformance suite v1 for operators, vendors, client releases and connectors; a Workers adapter for the connector; the edition prompt and retention |
 
 What is built, and what is not yet, is in [implementation-notes.md](implementation-notes.md).

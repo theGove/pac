@@ -17,6 +17,7 @@ export async function bodyText(r) {
 export function createFeed({ db, egress, codes, operators, registry, audit, today }) {
   const insert = db.prepare(`INSERT OR IGNORE INTO results (enrollment_id, lookup_id, seq, kind, type, payload, record_date, received)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  const stored = db.prepare('SELECT 1 AS x FROM results WHERE lookup_id = ? AND seq = ?');
   const state = db.prepare('SELECT since FROM feed_state WHERE operator_id = ? AND prefix = ?');
   const assessmentPlacements = db.prepare(`SELECT DISTINCT assessment FROM placements
     WHERE kind = 'assessment' AND platform_id = ? AND context_id = ? AND vendor = ?`);
@@ -169,6 +170,9 @@ export function createFeed({ db, egress, codes, operators, registry, audit, toda
           if (!e) continue; // someone else's profile: discarded unread
           if (rec.date > maxDate) maxDate = rec.date;
           if (e.retired_on && rec.date >= e.retired_on) { stats.ignored++; continue; }
+          // A record is checked once, when it arrives. One fetched again (a failed record's prefix is read
+          // again from its date) is not checked again: a key revoked since then would reject it.
+          if (await stored.get(rec.lookup_id, rec.seq)) continue;
           try {
             if (!keyCache.has(e.id)) keyCache.set(e.id, await deriveProfile(await codes.codeFor(e)));
             const decodeOne = () => (rec.kind === 'assessment' ? decodeAssessment(rec, e, reg)

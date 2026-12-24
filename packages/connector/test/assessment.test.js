@@ -32,7 +32,7 @@ const st = (f) => ({ body: readFileSync(new URL(`../../dev-vendor/static/${f}`, 
 
 let lmsKeys, conn, operator, vendorApp, scores = [], outbound = [];
 const steward = core.newSigningKey(), opKey = core.newSigningKey(), vendorKey = core.newSigningKey(), witness = core.newSigningKey();
-let registryDoc, registryView, registryLogDir;
+let registryDoc, registryView, registryLogDir, connDb;
 
 const route = async (req) => {
   const host = new URL(req.url).host;
@@ -86,7 +86,7 @@ beforeAll(async () => {
       operators: [{ id: 'dev-operator', registry_url: `${OPS}/operator.json` }],
       registry: { log_url: `${OPS}/registry/log`, origin: 'registry.test', steward_key: core.toB64u(steward.pub), witnesses: [{ name: 'witness.test', key: core.toB64u(witness.pub) }] },
     },
-    db: process.env.PAC_TEST_DB ? await testDb() : fakeD1(), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))),
+    db: (connDb = process.env.PAC_TEST_DB ? await testDb() : fakeD1()), codeKey: await importCodeKey(core.toB64u(core.randomBytes(32))),
     toolKey: { privateJwk: { ...(await exportJWK(privateKey)), kid: 't1', alg: 'RS256' }, publicJwk: { ...(await exportJWK(publicKey)), kid: 't1', alg: 'RS256' } },
     adminPassword: 'pw', wordLists: loadWordLists('v1'), staticFiles: {}, baseFetch,
   });
@@ -191,5 +191,13 @@ describe('vendor assessment end to end', () => {
     expect(await (await postTo(vendorApp, `${VENDOR}/pac/v1/answers`, { authorization: a.authorization, answers })).json()).toEqual({ status: 'received' });
     const out = await conn.syncAll();
     expect(out['dev-operator']).toMatchObject({ stored: 1, failed: 0 });
+  });
+
+  it('a stored result is not checked again after its key is revoked', async () => {
+    // The old vendor key, revoked from today above, signed the first result today. Read the whole feed again.
+    await connDb.prepare('UPDATE feed_state SET since = ?').bind('0000-00-00').run();
+    const out = await conn.syncAll();
+    expect(out['dev-operator']).toMatchObject({ stored: 0, failed: 0 });
+    expect(out['dev-operator'].seen).toBeGreaterThan(0);
   });
 });

@@ -141,7 +141,16 @@ counting (10, 17, 21), `https` links in chapters (11), retention set by the univ
 - **Key changes and packages.** A package entry's ID (`scoring_package:<vendor>:<package>`) names the package but
   not the key that signs it, and the entry is valid only while that key is. So when a vendor's key changes, its
   packages need new versions to be registered again: the test deployment's checks went to version 2 when the
-  operator moved. Whether the ID should include the key is an open question for the specification.
+  operator moved, and to 3 when each party began making its own key. Whether the ID should include the key is
+  an open question for the specification.
+- **Revocation dates are whole days.** A key revoked from a date is refused for everything dated that day, so a
+  key revoked on the day it was replaced would lose what it signed earlier that day. The test steward revokes a
+  superseded key from the day after its replacement starts. (The first five keys replaced this way, on
+  2026-12-24, were revoked from that day, before this was noticed.) A key revoked because it leaked should still
+  be revoked at once; whether the specification should allow a time as well as a date is an open question.
+- **A record is checked once.** The connector checks a feed record's signature when it first stores it and
+  doesn't check it again when the feed is read again: a key revoked later would otherwise reject results it had
+  already accepted.
 - **Hosting.** The scorer runs as a Node container. A Workers scorer would deploy each package as its own Worker,
   because Workers cannot compile WebAssembly sent at run time; not built.
 

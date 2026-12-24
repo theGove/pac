@@ -23,7 +23,8 @@ L=/out/registry/registry.json.new
 if [ -f /out/registry/registry.json ]; then cp /out/registry/registry.json $L; else rm -f $L; fi
 TODAY=$(date -u +%Y-%m-%d)
 # A registered entry can't be changed. When a party moves to a new address, it gets a new key registered
-# there, and the old key is revoked from today (what it signed before stays valid). rotate <key-file>
+# there, and the old key is revoked from tomorrow: revocation dates are whole days, and the old key may
+# have signed results earlier today (what it signed before stays valid). rotate <key-file>
 # <type> <fields as JSON> <why>: does that if the key's entry has other values for those fields.
 rotate() {
   OLD_KID=$(node -e "
@@ -39,7 +40,7 @@ rotate() {
   mv "$1" "${1%.json}-retired-$(echo $OLD_KID | cut -c1-16).json"
   node $R keygen "$1" >/dev/null
   echo $TODAY > "${1%.json}-valid-from.txt"
-  node $R revoke $OLD_KID --from $TODAY --reason "superseded: $4" --steward-key /out/keys/steward.json --list $L
+  node $R revoke $OLD_KID --from $(date -u -d tomorrow +%Y-%m-%d) --reason "superseded: $4" --steward-key /out/keys/steward.json --list $L
 }
 # The date a key's entry starts: the day it was rotated in, or the given default.
 from() { cat "${1%.json}-valid-from.txt" 2>/dev/null || echo $2; }
