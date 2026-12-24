@@ -11,8 +11,13 @@ mkdir -p $K /out/registry
 [ -f $K/steward.json ] || node $R keygen $K/steward.json >/dev/null
 STEWARD_KEY=$(node -p "JSON.parse(require('fs').readFileSync('$K/steward.json', 'utf8')).public")
 L=/out/registry/registry.json.new
-# Start from the published list: the log only grows, so earlier entries stay, in their order.
-if [ -f /out/registry/registry.json ]; then cp /out/registry/registry.json $L; else rm -f $L; fi
+# Start from the logged entries, in their order: the log only grows, so they all stay. (Starting from the log
+# rather than the published list also mends a list that a failed run left out of step with the log.)
+REGISTRY_ORIGIN=${REGISTRY_ORIGIN:-pacport-test-registry}
+rm -f $L
+if [ -f /out/registry/log/checkpoint ]; then
+  node $R list-from-log /out/registry/log --steward-key $K/steward.json --origin "$REGISTRY_ORIGIN" --list $L
+elif [ -f /out/registry/registry.json ]; then cp /out/registry/registry.json $L; fi
 for e in /in/*/entries/*.json; do node $R countersign "$e" --steward-key $K/steward.json --list $L | grep -v '^unchanged' || true; done
 # This test steward treats a party's new key as replacing its old one: the old key is revoked from the
 # day after the new one starts. Revocation dates are whole days, and the old key may have signed
@@ -36,10 +41,10 @@ node -e "
   node $R revoke "$kid" --from "$from" --reason "superseded: $what registered a new key" --steward-key $K/steward.json --list $L
 done
 node $R verify $L --steward-public "$STEWARD_KEY"
+# The same entries as a tlog-tiles log. This refuses, before writing anything, a log that does not extend the
+# old one (a logged entry changed or removed), and then the list is not published either.
+node $R log $L --steward-key $K/steward.json --origin "$REGISTRY_ORIGIN" --out /out/registry/log
 mv $L /out/registry/registry.json
-# The same entries as a tlog-tiles log; this refuses to write a log that does not extend the old one.
-REGISTRY_ORIGIN=${REGISTRY_ORIGIN:-pacport-test-registry}
-node $R log /out/registry/registry.json --steward-key $K/steward.json --origin "$REGISTRY_ORIGIN" --out /out/registry/log
 echo "$STEWARD_KEY" > /out/registry/steward-public.txt
 # A test witness cosigns the checkpoint after checking the log extends the one it cosigned last. A real
 # witness is run by someone other than the steward; this one only exercises the format and the checks.

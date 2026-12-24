@@ -19,7 +19,8 @@ set -eu
 : "${OPERATOR_SSH:?set OPERATOR_SSH}" "${SCORER_SSH:?set SCORER_SSH}"
 cd "$(dirname "$0")"
 D=${SPLIT_DIR:-/opt/pac}
-git -C ../.. pull -q
+# The shell reads this file as it runs, so after pulling a new version, start again with it.
+[ -n "${PAC_PULLED:-}" ] || { git -C ../.. pull -q; PAC_PULLED=1 exec sh "$(basename "$0")" "$@"; }
 SOURCE_COMMIT="$(git -C ../.. rev-parse HEAD)"
 set -a; . ./.env; set +a
 docker build -q -f ../container/Dockerfile -t pacport ../.. >/dev/null
@@ -56,7 +57,9 @@ if [ -n "${UNIVERSITY_SSH:-}" ]; then
   mkdir -p in/university
   ssh "$UNIVERSITY_SSH" entries | tar -xz -C in/university
 fi
-docker compose -f steward.compose.yaml run --rm steward | tail -1
+# The deploy stops here if the steward's job fails (for example a log that would not extend the old one).
+docker compose -f steward.compose.yaml run --rm steward > in/steward.log 2>&1 || { cat in/steward.log >&2; exit 1; }
+tail -1 in/steward.log
 
 ssh "$OPERATOR_SSH" "sudo rm -rf $D/registry $D/bundles"
 send "$OPERATOR_SSH" -C out registry -C ../in/scorer bundles

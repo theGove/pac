@@ -24,10 +24,9 @@ if hex64 "$cmd"; then set -- pin "$cmd"; cmd=pin; fi
 cd "$(dirname "$0")/../container"
 U=university
 setting() { sed -n "s/^$1=//p" .env; }
-image() {
-  git -C ../.. pull -q
-  docker build -q -f Dockerfile -t pacport ../.. >/dev/null 2>&1
-}
+# The shell reads this file as it runs, so after pulling a new version, start again with it.
+[ -n "${PAC_PULLED:-}" ] || { git -C ../.. pull -q; PAC_PULLED=1 exec sh ../split/university.sh "$@"; }
+image() { docker build -q -f Dockerfile -t pacport ../.. >/dev/null 2>&1; }
 
 case "$cmd" in
 pin)

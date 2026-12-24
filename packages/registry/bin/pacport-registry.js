@@ -2,6 +2,7 @@
 // pacport-registry: maintain a steward-signed registry list (development and pilot use).
 //   keygen <key-file>
 //   entry <type> --key-file <subject-key> --valid-from YYYY-MM-DD --field name=value ... [--json-field name=<json>] > signed-entry.json
+//   list-from-log <log-dir> --steward-key <file> --origin <origin> --list <registry.json>
 //   countersign <signed-entry.json> --steward-key <file> --list <registry.json> [--issued YYYY-MM-DD]
 //   revoke <key-id> --from YYYY-MM-DD --reason <text> --steward-key <file> --list <registry.json>
 //   verify <registry.json> --steward-public <base64url>
@@ -86,6 +87,15 @@ try {
     }
     writeFileSync(join(o.out, 'checkpoint'), files.get('checkpoint')); // last, so readers never see a checkpoint ahead of its tiles
     console.log(`log ${o.origin}: ${fresh.checkpoint.size} entries${previous ? ` (was ${previous.size})` : ''}`);
+  } else if (cmd === 'list-from-log') {
+    // The list holding exactly the logged entries, in their order: where a steward starts again when its
+    // list and its log disagree. The log is checked against its checkpoint first.
+    if (!p[0] || !o.list) die('usage: list-from-log <log-dir> --steward-key <file> --origin <origin> --list <registry.json>');
+    const steward = readKey(o['steward-key']);
+    const { view, checkpoint } = await openLog({ fetchFile: async (path) => readFileSync(join(p[0], path)), origin: o.origin, stewardPub: publicKeyFor(steward) });
+    if (view.signedEntries.length !== checkpoint.size) die(`invalid_log: ${checkpoint.size - view.signedEntries.length} logged entries do not verify`);
+    await writeList(o.list, view.signedEntries, steward);
+    console.log(`list: ${checkpoint.size} entries from the log`);
   } else if (cmd === 'verify-log') {
     const witnesses = (o.witness ?? []).map((w) => ({ name: w.slice(0, w.lastIndexOf('=')), pub: fromB64u(w.slice(w.lastIndexOf('=') + 1)) }));
     const { view, checkpoint, cosigned } = await openLog({ fetchFile: async (path) => readFileSync(join(p[0], path)), origin: o.origin, stewardPub: fromB64u(o['steward-public']),
