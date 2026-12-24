@@ -13,6 +13,7 @@ import { buildLog, cosignCheckpoint } from '@pacport/registry/log';
 import { createVendor } from '@pacport/vendor-sdk';
 import { createConnector } from '../src/app.js';
 import { importCodeKey } from '../src/codes.js';
+import { asyncDb } from '../src/db.js';
 import { bodyText } from '../src/feed.js';
 import { fakeD1 } from './fake-d1.js';
 import { testDb } from './test-db.js';
@@ -195,7 +196,7 @@ describe('vendor assessment end to end', () => {
 
   it('a stored result is not checked again after its key is revoked', async () => {
     // The old vendor key, revoked from today above, signed the first result today. Read the whole feed again.
-    await connDb.prepare('UPDATE feed_state SET since = ?').bind('0000-00-00').run();
+    await asyncDb(connDb).prepare('UPDATE feed_state SET since = ?').run('0000-00-00');
     const out = await conn.syncAll();
     expect(out['dev-operator']).toMatchObject({ stored: 0, failed: 0 });
     expect(out['dev-operator'].seen).toBeGreaterThan(0);
